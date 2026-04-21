@@ -1,0 +1,12 @@
+# Projektinhalte niemals tracken
+Privat/*
+!Privat/.gitkeep
+
+Öffentliche Arineo Projekte/*
+!Öffentliche Arineo Projekte/.gitkeep
+
+# Secrets
+.env
+*.env
+*.key
+*.pem
