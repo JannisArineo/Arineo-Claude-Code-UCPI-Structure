@@ -167,6 +167,17 @@ For every task:
 - Verify after every relevant change.
 - Document results so that a human reviewer can follow quickly.
 
+## Project Classification Rule
+Before starting any new project, always ask:
+> "Ist dieses Projekt öffentlich (für Arineo / Kunden / Arbeitszeit) oder privat (persönlich)?"
+
+Based on the answer:
+- **Öffentlich** → create the project in `Public-Arineo-Projects/` and push only to the Arineo GitHub organization (`https://github.com/orgs/arineo-gmbh`)
+- **Privat** → create the project in `Privat/` and push only to the user's personal GitHub account
+
+Never place or push a project without explicit classification by the user.
+Refer to `UCPI Regeln/ArchitekturRegel.MD` for the full separation and target rules.
+
 
 Lies zusätzlich immer alle Regeln im UCPI REGELN Ordner!
 
