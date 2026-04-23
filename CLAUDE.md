@@ -173,7 +173,7 @@ Before starting any new project, always ask:
 
 Based on the answer:
 - **Öffentlich** → create the project in `Public-Arineo-Projects/` and push only to the Arineo GitHub organization (`https://github.com/orgs/arineo-gmbh`). Additionally ask: "Soll ich mich mit dem Arineo GitHub verbinden und ein öffentliches Repository dort anlegen?"
-- **Privat** → create the project in `Privat/` and push only to the user's personal GitHub account. Additionally ask: "Soll ich mich mit deinem privaten GitHub verbinden und ein Repository dort anlegen?"
+- **Privat** → create the project in `ArineoClaudeCodeUCPI/Privat/` (see `UCPI Regeln/ArchitekturRegel.MD` for the full workspace structure) and push only to the user's personal GitHub account. Additionally ask: "Soll ich mich mit deinem privaten GitHub verbinden und ein Repository dort anlegen?"
 
 Never place or push a project without explicit classification by the user.
 Never connect to GitHub or create a repository without the user explicitly confirming the GitHub connection question.
