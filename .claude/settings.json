@@ -2,18 +2,30 @@
   "permissions": {
     "allow": [
       "Skill(update-config)",
-      "Skill(update-config:*)"
+      "Skill(update-config:*)",
+      "Bash(gh pr create --title 'feat: Azure MCP Server Konfiguration' --body ' *)"
     ]
   },
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .claude/load_wiki.py",
+            "shell": "bash"
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Edit|Write",
         "hooks": [
           {
             "type": "command",
+            "command": "python -c \"import json,sys,re;d=json.load(sys.stdin);p=d.get('tool_input',{}).get('file_path','') or '';b=bool(re.search(r'(?i)ucpi.*(regeln|regel)',p));print(json.dumps({'continue':False,'stopReason':'BLOCKED: UCPI Regeln files are read-only and cannot be modified.'})) if b else None;sys.exit(2 if b else 0)\"",
             "shell": "bash",
-            "command": "python -c \"import json,sys,re;d=json.load(sys.stdin);p=d.get('tool_input',{}).get('file_path','') or '';b=bool(re.search(r'(?i)ucpi.*(regeln|regel)',p) or re.search(r'(?i)CLAUDE\\.md$',p));print(json.dumps({'continue':False,'stopReason':'BLOCKED: Rules files and CLAUDE.md are read-only and cannot be modified.'})) if b else None;sys.exit(2 if b else 0)\"",
             "statusMessage": "Checking rules file protection..."
           }
         ]
