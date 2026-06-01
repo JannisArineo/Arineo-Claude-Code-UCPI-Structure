@@ -149,6 +149,7 @@ Use these files as your primary points of reference:
 - Useful scripts: `@package.json`
 - Git / PR rules: `@docs/git-instructions.md`
 - Architecture: `@docs/architecture.md`
+- Team knowledge base: `@UCPI WIKI/`
 
 ## Priorities in Case of Conflicting Goals
 If goals conflict, prioritize in this order:

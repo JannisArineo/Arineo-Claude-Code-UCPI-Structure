@@ -92,3 +92,4 @@ Before pushing this repository to the Arineo GitHub organization (`https://githu
 If actual projects are present in `Public-Arineo-Projects/`, they must be pushed separately to their own repositories — never as part of the base repo.
 
 This keeps the base repo clean, reusable, and free of client data for all UCPI employees.
+

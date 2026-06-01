@@ -28,7 +28,10 @@ ArineoClaudeCodeUCPI/
 │       ├── package.json
 │       ├── tsconfig.json
 │       └── jest.config.js
+├── UCPI WIKI/
+│   └── SQL.md                             # Team-Wissensbasis (wird automatisch per @UCPI WIKI/ geladen)
 └── Privat/                                # Persönliche Projekte – wird nicht gepusht (.gitignore)
+    └── token-tracker-extension/           # VS Code Extension für Claude Token-Tracking
 ```
 
 ## Key Rules
@@ -59,3 +62,9 @@ npm run build
 - `LiesMich.txt` → `README.md` (GitHub-kompatibles Format)
 - `arineo-config-helper` entfernt, durch `example-project` Template ersetzt
 - `ArchitekturRegel.MD` aktualisiert (Verweis auf gelöschte `configuration.txt` korrigiert)
+- `UCPI WIKI/` angelegt + in CLAUDE.md als `@UCPI WIKI/` eingebunden (automatischer Import)
+- PreToolUse Hook angepasst: schützt nur noch `UCPI Regeln/`, CLAUDE.md wieder editierbar
+- `Privat/token-tracker-extension/` gebaut: VS Code Extension für lokales Claude Token-Tracking
+  - Bugfix: Webview-JS Syntax-Fehler durch falsches `\'`-Escaping in Template-Literal
+  - Gepusht nach: https://github.com/JannisArineo/claude-token-tracker (private)
+- Globale Claude Hooks eingerichtet (`~/.claude/settings.json`): Stop, SubagentStop, PostToolUse
