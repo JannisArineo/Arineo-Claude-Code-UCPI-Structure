@@ -1,0 +1,27 @@
+{
+  "packageSchemaVersion": "1.0",
+  "flowAssets": {
+    "suggestedCreationType": "New",
+    "creationType": "New",
+    "details": {
+      "createdTime": "2026-05-29T00:00:00.000Z",
+      "lastModifiedTime": "2026-05-29T00:00:00.000Z",
+      "displayName": "BA_EUAZ-AF-01 Monatliche Sicherung",
+      "description": "Sichert die Azure Firewall EUAZ-AF-01 (EUAZ-RG-HUB-01) einmal monatlich als JSON in den Teams-Ordner BA_EUAZ-AF-01.",
+      "creator": "Arineo GmbH"
+    },
+    "resources": {
+      "a0000001-ba01-4000-a000-000000000001": {
+        "type": "Microsoft.Flow/flows",
+        "suggestedCreationType": "New",
+        "creationType": "New",
+        "details": {
+          "displayName": "BA_EUAZ-AF-01 Monatliche Sicherung"
+        },
+        "configurableBy": "User",
+        "hierarchy": "Root",
+        "dependsOn": []
+      }
+    }
+  }
+}
