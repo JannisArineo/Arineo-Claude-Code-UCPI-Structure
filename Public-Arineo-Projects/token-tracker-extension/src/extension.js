@@ -161,7 +161,26 @@ function computeStats(tokenLog, toolLog, prices) {
     const dayTools = toolLog.filter(t => t.time.startsWith(day));
     d.toolBreakdown = buildToolBreakdown(dayTools);
     d.topTurns = d.entries.slice().sort((a,b) => (b.total||0)-(a.total||0)).slice(0,5);
+    const dayByProject = {};
+    for (const e of d.entries) {
+      const proj = e.project || 'Unbekannt';
+      if (!dayByProject[proj]) dayByProject[proj] = [];
+      dayByProject[proj].push(e);
+    }
+    d.projects = Object.entries(dayByProject)
+      .map(([name, es]) => ({ name, ...aggEntries(es, prices) }))
+      .sort((a, b) => (b.cost_eur || 0) - (a.cost_eur || 0));
   }
+
+  const byProject = {};
+  for (const e of tokenLog) {
+    const proj = e.project || 'Unbekannt';
+    if (!byProject[proj]) byProject[proj] = [];
+    byProject[proj].push(e);
+  }
+  const projects = Object.entries(byProject)
+    .map(([name, entries]) => ({ name, ...aggEntries(entries, prices) }))
+    .sort((a, b) => (b.cost_eur || 0) - (a.cost_eur || 0));
 
   const sessionAgents = sessionEntries.filter(e => e.source === 'subagent');
   const sessionMain   = sessionEntries.filter(e => e.source !== 'subagent');
@@ -180,6 +199,7 @@ function computeStats(tokenLog, toolLog, prices) {
     month:   aggEntries(tokenLog.filter(e => new Date(e.time) >= monthStart), prices),
     year:    aggEntries(tokenLog.filter(e => new Date(e.time) >= yearStart), prices),
     byDay,
+    projects,
     topTurns: tokenLog.slice().sort((a,b) => (b.total||0)-(a.total||0)).slice(0,5),
     toolBreakdown: buildToolBreakdown(sessionToolLog),
     subagentStats: {
@@ -230,6 +250,7 @@ function getHtml() {
   .panel-btn-left{display:flex;align-items:center;gap:7px}
   .info-icon{width:16px;height:16px;border-radius:50%;background:var(--vscode-textLink-foreground);color:var(--vscode-editor-background);font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-style:italic;font-family:Georgia,serif}
   .gear-icon{width:16px;height:16px;border-radius:50%;background:var(--vscode-descriptionForeground);color:var(--vscode-editor-background);font-size:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .proj-icon{width:16px;height:16px;border-radius:50%;background:#4caf50;color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
   .chevron{font-size:9px;color:var(--vscode-descriptionForeground);transition:transform .2s;margin-left:auto}
   .chevron.open{transform:rotate(180deg)}
   .collapsible{display:none;margin-bottom:10px}
@@ -308,6 +329,7 @@ currentMonth.setDate(1);
 let selectedDay  = saved.selectedDay || null;
 let mehrOpen     = saved.mehrOpen    || false;
 let preisOpen    = saved.preisOpen   || false;
+let projektOpen  = saved.projektOpen || false;
 
 window.addEventListener('message', e => {
   const msg = e.data;
@@ -317,7 +339,7 @@ window.addEventListener('message', e => {
 vscode.postMessage({ command: 'getStats' });
 
 function saveState() {
-  vscode.setState({ month: currentMonth.toISOString(), selectedDay, mehrOpen, preisOpen });
+  vscode.setState({ month: currentMonth.toISOString(), selectedDay, mehrOpen, preisOpen, projektOpen });
 }
 
 function fmt(n) {
@@ -390,6 +412,17 @@ function render() {
       \${renderPreisPanel()}
     </div>
 
+    <button class="panel-btn" onclick="togglePanel('projekt')" style="margin-bottom:6px">
+      <span class="panel-btn-left">
+        <span class="proj-icon">P</span>
+        <span>Projekte</span>
+      </span>
+      <span class="chevron\${projektOpen?' open':''}" id="chev-projekt">▼</span>
+    </button>
+    <div class="collapsible\${projektOpen?' open':''}" id="panel-projekt">
+      \${renderProjectPanel(s)}
+    </div>
+
     <div class="section-title" style="margin-top:4px">Kalender</div>
     <div id="calendar"></div>
     <div id="detail"></div>
@@ -402,9 +435,10 @@ function render() {
 function togglePanel(id) {
   if (id === 'mehr') mehrOpen = !mehrOpen;
   if (id === 'preis') preisOpen = !preisOpen;
+  if (id === 'projekt') projektOpen = !projektOpen;
   const panel = document.getElementById('panel-' + id);
   const chev  = document.getElementById('chev-' + id);
-  const isOpen = id === 'mehr' ? mehrOpen : preisOpen;
+  const isOpen = id === 'mehr' ? mehrOpen : id === 'preis' ? preisOpen : projektOpen;
   if (panel) panel.className = 'collapsible' + (isOpen ? ' open' : '');
   if (chev)  chev.className  = 'chevron'     + (isOpen ? ' open' : '');
   saveState();
@@ -440,7 +474,18 @@ function renderMehrInfos(s, dayData) {
     </div>
   \` : '';
 
+  const dayProjHtml = (dayData && dayData.projects && dayData.projects.length > 1) ? \`
+    <div class="section">
+      <div class="section-title">Projekte (Tag)</div>
+      <table class="table">
+        <thead><tr><th>Projekt</th><th class="num">Tokens</th><th class="num">Kosten</th></tr></thead>
+        <tbody>\${dayData.projects.map(p => \`<tr><td style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="\${p.name}">\${p.name}</td><td class="num">\${fmt(p.total)}</td><td class="num">\${fmtEur(p.cost_eur)}</td></tr>\`).join('')}</tbody>
+      </table>
+    </div>
+  \` : '';
+
   return \`
+    \${dayProjHtml}
     <div class="section">
       <div class="section-title">Tool-Breakdown</div>
       <table class="table"><thead><tr><th>Tool</th><th class="num">Calls</th></tr></thead><tbody>\${toolRows}</tbody></table>
@@ -480,6 +525,26 @@ function renderPreisPanel() {
       <button class="save-btn" onclick="savePrices()">Speichern & neu berechnen</button>
       <div class="save-confirm" id="saveConfirm">✓ Gespeichert</div>
     </div>
+  \`;
+}
+
+function renderProjectPanel(s) {
+  if (!s.projects || !s.projects.length || (s.projects.length === 1 && s.projects[0].name === 'Unbekannt')) {
+    return '<div style="color:var(--vscode-descriptionForeground);font-size:11px;padding:8px 4px">Kein <code>project</code>-Feld im Token-Log gefunden.<br>Hook-Skripte müssen das Feld <code>project</code> schreiben (z.B. basename des cwd).</div>';
+  }
+  const rows = s.projects.map(p => \`
+    <tr>
+      <td style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="\${p.name}">\${p.name}</td>
+      <td class="num">\${fmt(p.total)}</td>
+      <td class="num">\${fmtEur(p.cost_eur)}</td>
+      <td class="num">\${p.calls}</td>
+    </tr>
+  \`).join('');
+  return \`
+    <table class="table">
+      <thead><tr><th>Projekt</th><th class="num">Tokens</th><th class="num">Kosten</th><th class="num">Calls</th></tr></thead>
+      <tbody>\${rows}</tbody>
+    </table>
   \`;
 }
 

@@ -36,6 +36,13 @@ export class ArineoPanelProvider implements vscode.TreeDataProvider<ArineoTreeIt
 
     // Feste Buttons
     items.push(new ArineoTreeItem(
+      'Aider starten (Ask)',
+      { command: 'arineo.runAider', title: 'Aider starten (Ask)' },
+      'Startet aider --ask im Workspace',
+      'comment-discussion'
+    ));
+
+    items.push(new ArineoTreeItem(
       'Neues Projekt anlegen',
       { command: 'arineo.newProject', title: 'Neues Projekt anlegen' },
       'Startet den new-project.sh Wizard',
@@ -54,6 +61,13 @@ export class ArineoPanelProvider implements vscode.TreeDataProvider<ArineoTreeIt
       { command: 'arineo.gitPush', title: 'Branch pushen' },
       'Aktuellen Branch zu origin pushen',
       'cloud-upload'
+    ));
+
+    items.push(new ArineoTreeItem(
+      'Pull Request erstellen',
+      { command: 'arineo.gitPr', title: 'Pull Request erstellen' },
+      'PR für aktuellen Branch anlegen (gh CLI)',
+      'git-pull-request'
     ));
 
     // Custom Scripts aus Settings

@@ -7,3 +7,4 @@ Privat/*
 *.env
 *.key
 *.pem
+.aider*

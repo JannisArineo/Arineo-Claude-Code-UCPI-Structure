@@ -7,15 +7,22 @@ export async function newProjectCommand(): Promise<void> {
   const config = vscode.workspace.getConfiguration('arineo-tools');
   let scriptPath: string = config.get('newProjectScriptPath') ?? '';
 
-  // Automatisch im Workspace suchen
+  // Automatisch im Workspace suchen (mehrere bekannte Pfade)
   if (!scriptPath) {
+    const candidates = [
+      path.join('scripts', 'new-project.sh'),
+      path.join('scripts', 'create-new-project.sh'),
+      path.join('scripts', 'new-projects-script', 'create-new-project.sh'),
+    ];
     const workspaceFolders = vscode.workspace.workspaceFolders;
     if (workspaceFolders) {
-      for (const folder of workspaceFolders) {
-        const candidate = path.join(folder.uri.fsPath, 'scripts', 'new-project.sh');
-        if (fs.existsSync(candidate)) {
-          scriptPath = candidate;
-          break;
+      outer: for (const folder of workspaceFolders) {
+        for (const rel of candidates) {
+          const candidate = path.join(folder.uri.fsPath, rel);
+          if (fs.existsSync(candidate)) {
+            scriptPath = candidate;
+            break outer;
+          }
         }
       }
     }
