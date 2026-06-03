@@ -8,3 +8,9 @@ Privat/*
 *.key
 *.pem
 .aider*
+
+# Build-Artefakte
+node_modules/
+dist/
+out/
+*.vsix
