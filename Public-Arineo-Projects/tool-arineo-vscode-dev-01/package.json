@@ -30,6 +30,11 @@
     },
     "commands": [
       {
+        "command": "arineo.runAider",
+        "title": "Aider starten (Ask)",
+        "icon": "$(comment-discussion)"
+      },
+      {
         "command": "arineo.newProject",
         "title": "Neues Projekt anlegen",
         "icon": "$(add)"
@@ -43,6 +48,11 @@
         "command": "arineo.gitPush",
         "title": "Branch pushen",
         "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "arineo.gitPr",
+        "title": "Pull Request erstellen",
+        "icon": "$(git-pull-request)"
       },
       {
         "command": "arineo.runCustomScript",

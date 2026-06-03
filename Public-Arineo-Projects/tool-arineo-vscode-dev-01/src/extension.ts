@@ -3,8 +3,10 @@ import { ArineoPanelProvider } from './sidebar/ArineoPanelProvider';
 import { newProjectCommand } from './commands/newProject';
 import { gitSyncCommand } from './commands/gitSync';
 import { gitPushCommand } from './commands/gitPush';
+import { gitPrCommand } from './commands/gitPr';
 import { runCustomScriptCommand } from './commands/customScript';
 import { addCustomScriptCommand, removeCustomScriptCommand } from './commands/manageCustomScripts';
+import { runAiderCommand } from './commands/aider';
 import { ArineoTreeItem } from './sidebar/ArineoPanelProvider';
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -15,11 +17,16 @@ export function activate(context: vscode.ExtensionContext): void {
 
     vscode.commands.registerCommand('arineo.refreshView', () => provider.refresh()),
 
+    vscode.commands.registerCommand('arineo.runAider', () => runAiderCommand()),
+
     vscode.commands.registerCommand('arineo.newProject', () => newProjectCommand()),
 
     vscode.commands.registerCommand('arineo.gitSync', () => gitSyncCommand()),
 
     vscode.commands.registerCommand('arineo.gitPush', () => gitPushCommand()),
+
+
+    vscode.commands.registerCommand('arineo.gitPr', () => gitPrCommand()),
 
     vscode.commands.registerCommand('arineo.runCustomScript', (scriptPath: string) =>
       runCustomScriptCommand(scriptPath)
