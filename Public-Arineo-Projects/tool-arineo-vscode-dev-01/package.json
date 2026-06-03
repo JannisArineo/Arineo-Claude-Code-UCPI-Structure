@@ -1,0 +1,138 @@
+{
+  "name": "tool-arineo-vscode",
+  "displayName": "Arineo Tools",
+  "description": "Arineo Sidebar mit Buttons für Projektanlage, Git-Workflows und Custom Scripts",
+  "version": "1.0.0",
+  "publisher": "arineo",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": [],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "arineo-tools",
+          "title": "Arineo Tools",
+          "icon": "media/arineo-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "arineo-tools": [
+        {
+          "id": "arineoToolsView",
+          "name": "Aktionen"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "arineo.newProject",
+        "title": "Neues Projekt anlegen",
+        "icon": "$(add)"
+      },
+      {
+        "command": "arineo.gitSync",
+        "title": "Master → Dev",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "arineo.gitPush",
+        "title": "Branch pushen",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "arineo.runCustomScript",
+        "title": "Script ausführen",
+        "icon": "$(play)"
+      },
+      {
+        "command": "arineo.refreshView",
+        "title": "Aktualisieren",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "arineo.addCustomScript",
+        "title": "Script-Button hinzufügen",
+        "icon": "$(add)"
+      },
+      {
+        "command": "arineo.removeCustomScript",
+        "title": "Script-Button entfernen",
+        "icon": "$(trash)"
+      }
+    ],
+    "menus": {
+      "view/item/context": [
+        {
+          "command": "arineo.removeCustomScript",
+          "when": "view == arineoToolsView && viewItem == customScript",
+          "group": "inline"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "arineo.addCustomScript",
+          "when": "view == arineoToolsView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "arineo.removeCustomScript",
+          "when": "view == arineoToolsView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "arineo.refreshView",
+          "when": "view == arineoToolsView",
+          "group": "navigation@3"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Arineo Tools",
+      "properties": {
+        "arineo-tools.customScripts": {
+          "type": "array",
+          "default": [],
+          "description": "Liste eigener Scripts als Buttons in der Sidebar",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Anzeigename des Buttons"
+              },
+              "script": {
+                "type": "string",
+                "description": "Pfad zum Script oder Shell-Befehl"
+              },
+              "description": {
+                "type": "string",
+                "description": "Kurzbeschreibung (optional)"
+              }
+            },
+            "required": ["name", "script"]
+          }
+        },
+        "arineo-tools.newProjectScriptPath": {
+          "type": "string",
+          "default": "",
+          "description": "Pfad zu new-project.sh (leer = automatisch im Workspace suchen)"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.85.0",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0"
+  }
+}
