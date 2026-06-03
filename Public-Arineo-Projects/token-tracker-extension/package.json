@@ -1,0 +1,74 @@
+{
+  "name": "claude-token-tracker",
+  "displayName": "Claude Token Tracker",
+  "description": "Tracks Claude Code token usage - per session, day, week, month, year",
+  "version": "0.1.0",
+  "publisher": "JannisDegen",
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "claude",
+    "tokens",
+    "ai",
+    "usage"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JannisArineo/claude-token-tracker"
+  },
+  "activationEvents": [],
+  "main": "./src/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "claudeTokenTracker",
+          "title": "Claude Token Tracker",
+          "icon": "$(pulse)"
+        }
+      ]
+    },
+    "views": {
+      "claudeTokenTracker": [
+        {
+          "type": "webview",
+          "id": "claudeTokenTracker.view",
+          "name": "Token Usage"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "claudeTokenTracker.refresh",
+        "title": "Refresh Token Stats",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "claudeTokenTracker.clearLog",
+        "title": "Clear Token Log",
+        "icon": "$(trash)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "claudeTokenTracker.refresh",
+          "when": "view == claudeTokenTracker.view",
+          "group": "navigation"
+        },
+        {
+          "command": "claudeTokenTracker.clearLog",
+          "when": "view == claudeTokenTracker.view",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.9.1"
+  }
+}
