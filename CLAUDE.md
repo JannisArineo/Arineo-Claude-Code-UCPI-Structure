@@ -147,8 +147,6 @@ A task is only truly complete when:
 Use these files as your primary points of reference:
 - Project overview: `@README.md`
 - Useful scripts: `@package.json`
-- Git / PR rules: `@docs/git-instructions.md`
-- Architecture: `@docs/architecture.md`
 - Team knowledge base: `@UCPI WIKI/`
 
 ## Priorities in Case of Conflicting Goals
@@ -186,6 +184,7 @@ Lies zusätzlich immer alle Regeln im UCPI REGELN Ordner!
 @UCPI REGELN/
 @UCPI Regeln/ArchitekturRegel.MD
 @UCPI Regeln/GedächnisRegel.MD
+@UCPI Regeln/RepositoryRegel.MD
 
 DO NOT CHANGE RULES ANYWHERE!
 
