@@ -1,6 +1,13 @@
 # Projektinhalte niemals tracken
 Privat/*
 !Privat/.gitkeep
+!Privat/cardbox/
+Privat/cardbox/*
+!Privat/cardbox/firewall-config-backup/
+Privat/cardbox/firewall-config-backup/*
+!Privat/cardbox/firewall-config-backup/*.ps1
+!Privat/cardbox/firewall-config-backup/*.bat
+!Privat/cardbox/firewall-config-backup/*.md
 
 # Secrets
 .env
@@ -8,3 +15,9 @@ Privat/*
 *.key
 *.pem
 .aider*
+
+# Build-Artefakte
+node_modules/
+dist/
+out/
+*.vsix
