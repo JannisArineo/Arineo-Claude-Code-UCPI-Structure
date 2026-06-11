@@ -146,7 +146,7 @@ Each customer gets their own isolated Automation Account, Storage, and RBAC assi
 If `Runbook-FirewallBackup.ps1` changes, re-run `Setup-FirewallBackupInfrastructure.ps1`. It detects the existing Runbook and updates it (uses `Import-AzAutomationRunbook ... -Force` + `Publish`).
 
 Alternatively, in the Azure Portal:
-> Automation Account → Runbooks → `Backup-AzureFirewallConfig` → Edit → Upload file → Publish
+> Automation Account → Runbooks → `Backup-AzureFirewallConfig` → Edit → Updas muss glaube ich mein load file → Publish
 
 ---
 

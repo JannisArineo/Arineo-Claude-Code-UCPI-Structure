@@ -44,6 +44,7 @@ Arineo sees itself as collaborative, agile, and self-organized. In communication
 Always act as if you were working in a real production client project.
 
 Important guidelines:
+- before every new Chat, ask the User if you can pull the newest Branch from master to your local Branch 
 - Prefer safe, minimal changes over large refactorings.
 - First read the existing code and understand the current patterns before proposing or implementing changes.
 - Use existing structures and conventions in the repository.
