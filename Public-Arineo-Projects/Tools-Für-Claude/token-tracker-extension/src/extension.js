@@ -95,8 +95,8 @@ function loadPrices() {
   const defaults = { preset:'Sonnet 4.6', input_per_m:3.00, output_per_m:15.00, cache_read_per_m:0.30, cache_write_per_m:3.75, usd_to_eur:0.92,
     presets:{
       'Sonnet 4.6': { input_per_m:3.00, output_per_m:15.00, cache_read_per_m:0.30, cache_write_per_m:3.75 },
-      'Opus 4.7':   { input_per_m:15.00, output_per_m:75.00, cache_read_per_m:1.50, cache_write_per_m:18.75 },
-      'Haiku 4.5':  { input_per_m:0.80, output_per_m:4.00, cache_read_per_m:0.08, cache_write_per_m:1.00 }
+      'Opus 4.8':   { input_per_m:5.00, output_per_m:25.00, cache_read_per_m:0.50, cache_write_per_m:6.25 },
+      'Haiku 4.5':  { input_per_m:1.00, output_per_m:5.00,  cache_read_per_m:0.10, cache_write_per_m:1.25 }
     }
   };
   try {
@@ -500,7 +500,7 @@ function renderMehrInfos(s, dayData) {
 
 function renderPreisPanel() {
   const p = prices || {};
-  const presetNames = ['Sonnet 4.6', 'Opus 4.7', 'Haiku 4.5'];
+  const presetNames = ['Sonnet 4.6', 'Opus 4.8', 'Haiku 4.5'];
   const currentPreset = p.preset || 'Sonnet 4.6';
 
   const presetBtns = presetNames.map(name =>
