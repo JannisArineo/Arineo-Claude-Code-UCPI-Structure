@@ -6,7 +6,6 @@ import { gitPushCommand } from './commands/gitPush';
 import { gitPrCommand } from './commands/gitPr';
 import { runCustomScriptCommand } from './commands/customScript';
 import { addCustomScriptCommand, removeCustomScriptCommand } from './commands/manageCustomScripts';
-import { runAiderCommand } from './commands/aider';
 import { ArineoTreeItem } from './sidebar/ArineoPanelProvider';
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -16,8 +15,6 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.registerTreeDataProvider('arineoToolsView', provider),
 
     vscode.commands.registerCommand('arineo.refreshView', () => provider.refresh()),
-
-    vscode.commands.registerCommand('arineo.runAider', () => runAiderCommand()),
 
     vscode.commands.registerCommand('arineo.newProject', () => newProjectCommand()),
 
