@@ -30,11 +30,6 @@
     },
     "commands": [
       {
-        "command": "arineo.runAider",
-        "title": "Aider starten (Ask)",
-        "icon": "$(comment-discussion)"
-      },
-      {
         "command": "arineo.newProject",
         "title": "Neues Projekt anlegen",
         "icon": "$(add)"
