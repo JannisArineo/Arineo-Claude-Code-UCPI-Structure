@@ -15,6 +15,45 @@ function Write-Log([string]$Msg, [string]$Level = "INFO") {
     Write-Output "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] [$Level] $Msg"
 }
 
+function Send-BackupNotification {
+    param(
+        [string]$SenderEmail,
+        [string]$RecipientEmail,
+        [string]$FirewallName,
+        [string]$Timestamp,
+        [bool]$Success,
+        [string]$BlobPath = "",
+        [string]$Hash     = "",
+        [string]$ErrorMsg = ""
+    )
+    try {
+        $token   = (Get-AzAccessToken -ResourceUrl "https://graph.microsoft.com" -ErrorAction Stop).Token
+        $headers = @{ Authorization = "Bearer $token"; "Content-Type" = "application/json" }
+
+        if ($Success) {
+            $subject = "[OK] Firewall Backup - $FirewallName - $Timestamp"
+            $content = "Backup erfolgreich abgeschlossen.`n`nFirewall:    $FirewallName`nZeitstempel: $Timestamp`nSHA-256:     $Hash`nBlob:        $BlobPath"
+        } else {
+            $subject = "[FEHLER] Firewall Backup - $FirewallName - $Timestamp"
+            $content = "Backup FEHLGESCHLAGEN.`n`nFirewall:    $FirewallName`nZeitstempel: $Timestamp`nFehler:      $ErrorMsg"
+        }
+
+        $mailBody = @{
+            message = @{
+                subject      = $subject
+                body         = @{ contentType = "Text"; content = $content }
+                toRecipients = @(@{ emailAddress = @{ address = $RecipientEmail } })
+            }
+            saveToSentItems = $false
+        } | ConvertTo-Json -Depth 6
+
+        Invoke-RestMethod -Uri "https://graph.microsoft.com/v1.0/users/$SenderEmail/sendMail" -Method Post -Headers $headers -Body $mailBody | Out-Null
+        Write-Log "E-Mail gesendet an $RecipientEmail"
+    } catch {
+        Write-Log "FEHLER E-Mail: $($_.Exception.Message)" "WARN"
+    }
+}
+
 # ======================================================================
 # 1. MANAGED IDENTITY LOGIN
 # ======================================================================
@@ -39,15 +78,13 @@ try {
     $StorageRG          = Get-AutomationVariable -Name "FW-Backup-StorageRG"
     $ContainerName      = Get-AutomationVariable -Name "FW-Backup-ContainerName"
     $NotificationEmail  = Get-AutomationVariable -Name "FW-Backup-NotificationEmail"
+    $SenderEmail        = Get-AutomationVariable -Name "FW-Backup-SenderEmail"
     $SubscriptionId     = Get-AutomationVariable -Name "FW-Backup-SubscriptionId"
     Write-Log "Variables gelesen: Storage=$StorageAccountName RG=$StorageRG Container=$ContainerName Sub=$SubscriptionId"
 } catch {
     Write-Log "FEHLER Variables: $($_.Exception.Message)" "ERROR"
     throw
 }
-
-$SendGridKey = ""
-try { $SendGridKey = Get-AutomationVariable -Name "FW-Backup-SendGridKey" } catch { Write-Log "Kein SendGrid Key" }
 
 if (-not $FirewallName) {
     try {
@@ -69,33 +106,28 @@ try {
 }
 
 # ======================================================================
-# 3. FIREWALL LADEN
+# 3–7. BACKUP (Firewall, Export, Hash, Metadaten, Upload)
 # ======================================================================
 
-Write-Log "Lade Firewall $FirewallName aus RG $FirewallResourceGroup..."
+$timestamp     = Get-Date -Format "yyyyMMdd-HHmmss"
+$BackupSuccess = $false
+$LastError     = ""
+$blobJson      = ""
+$hash          = ""
+
 try {
+
+    # 3. FIREWALL LADEN
+    Write-Log "Lade Firewall $FirewallName aus RG $FirewallResourceGroup..."
     $firewall = Get-AzFirewall -Name $FirewallName -ResourceGroupName $FirewallResourceGroup -ErrorAction Stop
     Write-Log "Firewall geladen: $($firewall.ProvisioningState)"
-} catch {
-    Write-Log "FEHLER Firewall laden: $($_.Exception.Message)" "ERROR"
-    throw
-}
 
-# ======================================================================
-# 4. EXPORT
-# ======================================================================
+    # 4. EXPORT
+    $tempDir  = if ($env:TEMP) { $env:TEMP } else { "/tmp" }
+    $jsonFile = Join-Path $tempDir "$($FirewallName)_$timestamp.json"
+    $metaFile = Join-Path $tempDir "$($FirewallName)_$timestamp.meta.json"
 
-$timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$tempDir   = $env:TEMP
-if (-not $tempDir) { $tempDir = "/tmp" }
-$jsonFile  = Join-Path $tempDir "$($FirewallName)_$timestamp.json"
-$metaFile  = Join-Path $tempDir "$($FirewallName)_$timestamp.meta.json"
-
-Write-Log "Temp-Verzeichnis: $tempDir"
-Write-Log "Export-Pfad: $jsonFile"
-
-Write-Log "Exportiere ARM-Template..."
-try {
+    Write-Log "Exportiere ARM-Template nach: $jsonFile"
     $exportParams = @{
         ResourceGroupName            = $FirewallResourceGroup
         Resource                     = @($firewall.Id)
@@ -105,39 +137,18 @@ try {
     }
     Export-AzResourceGroup @exportParams | Out-Null
 
-    if (Test-Path $jsonFile) {
-        $fileSizeKB = [math]::Round((Get-Item $jsonFile).Length / 1KB, 1)
-        Write-Log "Export erfolgreich: $fileSizeKB KB"
-    } else {
-        Write-Log "FEHLER: Exportdatei wurde nicht erstellt!" "ERROR"
-        throw "Export fehlgeschlagen - Datei nicht vorhanden"
-    }
-} catch {
-    Write-Log "FEHLER Export: $($_.Exception.Message)" "ERROR"
-    Write-Log "Stack: $($_.ScriptStackTrace)" "ERROR"
-    throw
-}
+    if (-not (Test-Path $jsonFile)) { throw "Exportdatei wurde nicht erstellt." }
+    $fileSizeKB = [math]::Round((Get-Item $jsonFile).Length / 1KB, 1)
+    Write-Log "Export erfolgreich: $fileSizeKB KB"
 
-# ======================================================================
-# 5. SHA-256
-# ======================================================================
-
-try {
-    $sha256    = [System.Security.Cryptography.SHA256]::Create()
-    $bytes     = [System.IO.File]::ReadAllBytes($jsonFile)
-    $hash      = -join ($sha256.ComputeHash($bytes) | ForEach-Object { $_.ToString("x2") })
+    # 5. SHA-256
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    $bytes  = [System.IO.File]::ReadAllBytes($jsonFile)
+    $hash   = -join ($sha256.ComputeHash($bytes) | ForEach-Object { $_.ToString("x2") })
     $sha256.Dispose()
     Write-Log "SHA-256: $hash"
-} catch {
-    Write-Log "FEHLER Hash: $($_.Exception.Message)" "ERROR"
-    throw
-}
 
-# ======================================================================
-# 6. METADATEN
-# ======================================================================
-
-try {
+    # 6. METADATEN
     $meta = [ordered]@{
         ExportTimestamp = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
         FirewallName    = $FirewallName
@@ -148,84 +159,47 @@ try {
     }
     $meta | ConvertTo-Json | Out-File -FilePath $metaFile -Encoding UTF8
     Write-Log "Metadaten erstellt"
-} catch {
-    Write-Log "FEHLER Metadaten: $($_.Exception.Message)" "ERROR"
-}
 
-# ======================================================================
-# 7. STORAGE UPLOAD
-# ======================================================================
+    # 7. STORAGE UPLOAD
+    Write-Log "Baue Storage Context mit Managed Identity auf..."
+    $ctx      = New-AzStorageContext -StorageAccountName $StorageAccountName -UseConnectedAccount -ErrorAction Stop
+    $yearMonth = Get-Date -Format "yyyy/MM"
+    $blobJson  = "$FirewallName/$yearMonth/$($FirewallName)_$timestamp.json"
+    $blobMeta  = "$FirewallName/$yearMonth/$($FirewallName)_$timestamp.meta.json"
 
-Write-Log "Baue Storage Context mit Managed Identity auf..."
-try {
-    $ctx = New-AzStorageContext -StorageAccountName $StorageAccountName -UseConnectedAccount -ErrorAction Stop
-    Write-Log "Storage Context erstellt (Managed Identity)"
-} catch {
-    Write-Log "FEHLER Storage Context: $($_.Exception.Message)" "ERROR"
-    throw
-}
-$yearMonth = Get-Date -Format "yyyy/MM"
-$blobJson  = "$FirewallName/$yearMonth/$($FirewallName)_$timestamp.json"
-$blobMeta  = "$FirewallName/$yearMonth/$($FirewallName)_$timestamp.meta.json"
-
-Write-Log "Lade JSON hoch: $blobJson"
-try {
-    $uploadParams = @{
-        File      = $jsonFile
-        Container = $ContainerName
-        Blob      = $blobJson
-        Context   = $ctx
-        Force     = $true
-    }
-    Set-AzStorageBlobContent @uploadParams | Out-Null
+    Write-Log "Lade JSON hoch: $blobJson"
+    Set-AzStorageBlobContent -File $jsonFile -Container $ContainerName -Blob $blobJson -Context $ctx -Force | Out-Null
     Write-Log "JSON Upload OK"
-} catch {
-    Write-Log "FEHLER JSON Upload: $($_.Exception.Message)" "ERROR"
-    throw
-}
 
-Write-Log "Lade Metadaten hoch: $blobMeta"
-try {
-    $uploadParams2 = @{
-        File      = $metaFile
-        Container = $ContainerName
-        Blob      = $blobMeta
-        Context   = $ctx
-        Force     = $true
-    }
-    Set-AzStorageBlobContent @uploadParams2 | Out-Null
+    Write-Log "Lade Metadaten hoch: $blobMeta"
+    Set-AzStorageBlobContent -File $metaFile -Container $ContainerName -Blob $blobMeta -Context $ctx -Force | Out-Null
     Write-Log "Meta Upload OK"
+
+    $BackupSuccess = $true
+
 } catch {
-    Write-Log "FEHLER Meta Upload: $($_.Exception.Message)" "ERROR"
+    $LastError = $_.Exception.Message
+    Write-Log "FEHLER: $LastError" "ERROR"
+    Write-Log "Stack: $($_.ScriptStackTrace)" "ERROR"
+
+} finally {
+
+    # 8. E-MAIL (wird immer ausgefuehrt – Erfolg und Fehler)
+    if ($SenderEmail -ne "" -and $NotificationEmail -ne "") {
+        Send-BackupNotification `
+            -SenderEmail    $SenderEmail `
+            -RecipientEmail $NotificationEmail `
+            -FirewallName   $FirewallName `
+            -Timestamp      $timestamp `
+            -Success        $BackupSuccess `
+            -BlobPath       $blobJson `
+            -Hash           $hash `
+            -ErrorMsg       $LastError
+    }
 }
 
-# ======================================================================
-# 8. E-MAIL
-# ======================================================================
-
-if ($SendGridKey -ne "") {
-    Write-Log "Sende E-Mail an $NotificationEmail..."
-    try {
-        $subject  = "[OK] Firewall Backup - $FirewallName - $(Get-Date -Format 'dd.MM.yyyy')"
-        $bodyText = "Backup erfolgreich.`nFirewall: $FirewallName`nZeitstempel: $timestamp`nSHA-256: $hash`nBlob: $blobJson"
-        $emailBody = @{
-            personalizations = @(@{ to = @(@{ email = $NotificationEmail }) })
-            from    = @{ email = "firewall-backup@arineo.com"; name = "Azure Firewall Backup" }
-            subject = $subject
-            content = @(@{ type = "text/plain"; value = $bodyText })
-        } | ConvertTo-Json -Depth 6
-
-        $mailParams = @{
-            Uri     = "https://api.sendgrid.com/v3/mail/send"
-            Method  = "Post"
-            Headers = @{ Authorization = "Bearer $SendGridKey"; "Content-Type" = "application/json" }
-            Body    = $emailBody
-        }
-        Invoke-RestMethod @mailParams | Out-Null
-        Write-Log "E-Mail gesendet"
-    } catch {
-        Write-Log "FEHLER E-Mail: $($_.Exception.Message)" "WARN"
-    }
+if (-not $BackupSuccess) {
+    throw "Backup fehlgeschlagen: $LastError"
 }
 
 Write-Log "=== BACKUP ABGESCHLOSSEN ==="
