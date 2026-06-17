@@ -300,7 +300,8 @@ Write-Section "8b. GRAPH API - MAIL.SEND BERECHTIGUNG"
 if ($senderEmail -ne "") {
     Write-Host "  Weise Managed Identity Mail.Send Berechtigung zu..." -ForegroundColor DarkCyan
     try {
-        $graphToken = (Get-AzAccessToken -ResourceUrl "https://graph.microsoft.com" -ErrorAction Stop).Token
+        $tokenObj   = Get-AzAccessToken -ResourceUrl "https://graph.microsoft.com" -ErrorAction Stop
+        $graphToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($tokenObj.Token))
         $gHeaders   = @{ Authorization = "Bearer $graphToken"; "Content-Type" = "application/json" }
 
         # Microsoft Graph Service Principal (feste App-ID)

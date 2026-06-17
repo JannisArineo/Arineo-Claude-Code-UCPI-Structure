@@ -2,7 +2,7 @@
 
 ## What this project does
 
-Automated monthly backup of Azure Firewall configurations as ARM templates to Azure Blob Storage. Runs via Azure Automation Runbook with a System-assigned Managed Identity (no stored credentials). Optional email notification via SendGrid.
+Automated monthly backup of Azure Firewall configurations as ARM templates to Azure Blob Storage. Runs via Azure Automation Runbook with a System-assigned Managed Identity (no stored credentials). Email notification on success and failure via the customer's Exchange Online — no external email service needed.
 
 ---
 
