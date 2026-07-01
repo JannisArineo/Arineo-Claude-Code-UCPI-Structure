@@ -51,9 +51,44 @@ Benutzer sichtbaren Fortschritt anzeigen.
 
 ---
 
+### Checkpoint-Logik (Pflicht bei mehrstufigen Deployments)
+
+Skripte die mehrere Schritte ausführen **müssen** vor jedem Schritt prüfen ob er bereits
+erledigt wurde. Abgebrochene oder fehlgeschlagene Läufe können so ohne Neustart von vorne
+an der richtigen Stelle fortgesetzt werden.
+
+**Konkrete Anforderungen:**
+
+- Vor jedem Schritt prüfen ob der Zielzustand bereits existiert:
+  ```powershell
+  # Beispiel: Bicep überspringen wenn Resource Group schon existiert
+  if (az group exists --name $resourceGroupName) {
+      Write-Host "[1/6] Resource Group existiert bereits – Schritt übersprungen." -ForegroundColor Gray
+  } else {
+      Write-Host "[1/6] Bicep Infrastruktur deployen..."
+      # ... deployment code
+  }
+  ```
+
+- Typische Checkpoints bei Azure-Deployments:
+  | Schritt | Prüfbedingung |
+  |---|---|
+  | Resource Group / Bicep | Resource Group existiert bereits |
+  | DC-Promotion | AD DS Rolle ist bereits installiert |
+  | Testuser anlegen | User existieren bereits im AD |
+  | Entra Connect | Dienst `ADSync` läuft bereits |
+  | CA Policies | Policy mit gleichem Namen existiert bereits |
+
+- Übersprungene Schritte müssen klar als solche markiert werden (z.B. grau oder mit Hinweis)
+
+**Warum:** Ein Deployment das 60 Minuten läuft und bei Schritt 4 fehlschlägt darf nicht
+erfordern dass alles von vorne gestartet wird. Checkpoint-Logik spart Zeit und verhindert
+unnötige Kosten durch doppelte Ressourcenerstellung.
+
+---
+
 ### Allgemeine Qualitätsregeln
 
-- Skripte müssen idempotent sein wo möglich – mehrfaches Ausführen darf keinen Schaden anrichten
 - Vor destruktiven Aktionen (Löschen, Überschreiben) immer eine Bestätigung einholen
 - Keine Secrets oder Passwörter in Ausgaben, Logs oder Fehlermeldungen
 - Passwörter nur als `SecureString` übergeben, nie als Plaintext-Parameter
