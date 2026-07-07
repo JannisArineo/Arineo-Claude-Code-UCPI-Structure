@@ -1,0 +1,29 @@
+# Generierte Parameter mit kunden-/labbezogenen Werten
+bicep/parameters/generated/*
+!bicep/parameters/generated/.gitkeep
+
+# Passwörter und Credentials
+*.credential
+*.secret
+*.key
+secrets/
+
+# Lokale Umgebungsvariablen
+.env
+.env.*
+!.env.example
+
+# Reports (enthalten ggf. Kundendaten)
+reports/generated/*
+!reports/generated/.gitkeep
+
+# Azure CLI Cache
+.azure/
+
+# Generierte Bicep-Kompilate
+bicep/main.json
+
+# PowerShell temporäre Dateien
+*.ps1xml
+Thumbs.db
+.DS_Store
