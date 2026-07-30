@@ -3,10 +3,14 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const TRACKER_DIR  = path.join(os.homedir(), 'token-tracker');
-const LOG_FILE     = path.join(TRACKER_DIR, 'token-log.json');
-const TOOL_FILE    = path.join(TRACKER_DIR, 'tool-log.json');
-const PRICES_FILE  = path.join(TRACKER_DIR, 'prices.json');
+const TRACKER_DIR      = path.join(os.homedir(), 'token-tracker');
+const LOG_FILE         = path.join(TRACKER_DIR, 'token-log.json');
+const TOOL_FILE        = path.join(TRACKER_DIR, 'tool-log.json');
+const PRICES_FILE      = path.join(TRACKER_DIR, 'prices.json');
+const CODEX_SESSIONS_DIR = path.join(os.homedir(), '.codex', 'sessions');
+
+// filepath -> { mtimeMs, size, entries }, avoids re-parsing unchanged Codex session files
+const codexFileCache = new Map();
 
 function activate(context) {
   const provider = new TokenTrackerViewProvider(context.extensionUri);
@@ -37,6 +41,19 @@ function activate(context) {
     const watcher = fs.watch(TRACKER_DIR, () => provider.refresh());
     context.subscriptions.push({ dispose: () => watcher.close() });
   }
+
+  if (fs.existsSync(CODEX_SESSIONS_DIR)) {
+    try {
+      const codexWatcher = fs.watch(CODEX_SESSIONS_DIR, { recursive: true }, () => provider.refresh());
+      context.subscriptions.push({ dispose: () => codexWatcher.close() });
+    } catch {
+      // recursive fs.watch is not supported on all platforms (e.g. Linux) — fall back to polling
+    }
+  }
+  // Safety-net poll: Codex writes into open session files without a directory-level change event
+  // on every append, so refresh periodically regardless of whether fs.watch fired.
+  const pollTimer = setInterval(() => provider.refresh(), 30000);
+  context.subscriptions.push({ dispose: () => clearInterval(pollTimer) });
 }
 
 class TokenTrackerViewProvider {
@@ -62,10 +79,12 @@ class TokenTrackerViewProvider {
 
   _sendStats() {
     if (!this._view) return;
-    const tokenLog = loadJson(LOG_FILE);
-    const toolLog  = loadJson(TOOL_FILE);
-    const prices   = loadPrices();
-    const stats    = computeStats(tokenLog, toolLog, prices);
+    const claudeLog = loadJson(LOG_FILE).map(e => ({ engine: 'claude', ...e }));
+    const codexLog  = loadCodexEntries();
+    const tokenLog  = claudeLog.concat(codexLog);
+    const toolLog   = loadJson(TOOL_FILE);
+    const prices    = loadPrices();
+    const stats     = computeStats(tokenLog, toolLog, prices);
     this._view.webview.postMessage({ command: 'stats', data: stats, prices });
   }
 
@@ -97,6 +116,11 @@ function loadPrices() {
       'Sonnet 4.6': { input_per_m:3.00, output_per_m:15.00, cache_read_per_m:0.30, cache_write_per_m:3.75 },
       'Opus 4.8':   { input_per_m:5.00, output_per_m:25.00, cache_read_per_m:0.50, cache_write_per_m:6.25 },
       'Haiku 4.5':  { input_per_m:1.00, output_per_m:5.00,  cache_read_per_m:0.10, cache_write_per_m:1.25 }
+    },
+    codexPreset:'GPT-5 (Codex)', codex_input_per_m:1.25, codex_output_per_m:10.00, codex_cache_read_per_m:0.125,
+    codexPresets:{
+      'GPT-5 (Codex)':      { input_per_m:1.25, output_per_m:10.00, cache_read_per_m:0.125 },
+      'GPT-5 mini (Codex)': { input_per_m:0.25, output_per_m:2.00,  cache_read_per_m:0.025 },
     }
   };
   try {
@@ -106,16 +130,112 @@ function loadPrices() {
   } catch { return defaults; }
 }
 
+function localTimeStr(isoUtc) {
+  const d = new Date(isoUtc);
+  if (isNaN(d.getTime())) return null;
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function walkCodexSessionFiles(dir) {
+  let results = [];
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return results; }
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) results = results.concat(walkCodexSessionFiles(full));
+    else if (e.isFile() && e.name.startsWith('rollout-') && e.name.endsWith('.jsonl')) results.push(full);
+  }
+  return results;
+}
+
+// Parses one Codex CLI rollout file into token-log-shaped entries.
+// Codex's token_count events report cumulative + last-turn usage directly (no hooks available),
+// so each event becomes one "turn" entry analogous to a Claude Stop-hook entry.
+function parseCodexFile(file) {
+  let raw;
+  try { raw = fs.readFileSync(file, 'utf8'); } catch { return []; }
+  const lines = raw.split('\n');
+  let project = 'Unbekannt';
+  const entries = [];
+
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let d;
+    try { d = JSON.parse(line); } catch { continue; }
+
+    if (d.type === 'session_meta' && d.payload && d.payload.cwd) {
+      project = path.basename(String(d.payload.cwd).replace(/[\\/]+$/, '')) || 'Unbekannt';
+    }
+
+    if (d.type === 'event_msg' && d.payload && d.payload.type === 'token_count') {
+      const last = d.payload.info && d.payload.info.last_token_usage;
+      if (!last) continue;
+      const time = localTimeStr(d.timestamp);
+      if (!time) continue;
+      // input_tokens (OpenAI usage semantics) already includes cached_input_tokens as a subset,
+      // matching Claude's total_input convention (raw input + cache_read + cache_create combined).
+      const totalInput = last.input_tokens  || 0;
+      const cacheRead   = last.cached_input_tokens || 0;
+      const output      = last.output_tokens || 0;
+      entries.push({
+        time,
+        total: totalInput + output,
+        total_input: totalInput,
+        output,
+        cache_read: cacheRead,
+        cache_create: 0,
+        source: 'main',
+        project,
+        engine: 'codex',
+      });
+    }
+  }
+  return entries;
+}
+
+function loadCodexEntries() {
+  const files = walkCodexSessionFiles(CODEX_SESSIONS_DIR);
+  const all = [];
+  for (const file of files) {
+    let stat;
+    try { stat = fs.statSync(file); } catch { continue; }
+    const cached = codexFileCache.get(file);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      all.push(...cached.entries);
+      continue;
+    }
+    const entries = parseCodexFile(file);
+    codexFileCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, entries });
+    all.push(...entries);
+  }
+  return all;
+}
+
+function projectOf(e) {
+  if (e.project) return e.project;
+  if (e.cwd) return path.basename(String(e.cwd).replace(/[\\/]+$/, '')) || 'Unbekannt';
+  return 'Unbekannt';
+}
+
 function dateStr(d) {
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
 }
 
 function calcCost(entry, p) {
   if (entry.cost_eur != null) return entry.cost_eur;
-  const i  = (entry.input        || 0) / 1e6 * (p.input_per_m       || 3);
-  const o  = (entry.output       || 0) / 1e6 * (p.output_per_m      || 15);
-  const cr = (entry.cache_read   || 0) / 1e6 * (p.cache_read_per_m  || 0.30);
-  const cw = (entry.cache_create || 0) / 1e6 * (p.cache_write_per_m || 3.75);
+  const isCodex = entry.engine === 'codex';
+  const rates = isCodex
+    ? { input: p.codex_input_per_m || 1.25, output: p.codex_output_per_m || 10, cacheRead: p.codex_cache_read_per_m || 0.125, cacheWrite: 0 }
+    : { input: p.input_per_m || 3, output: p.output_per_m || 15, cacheRead: p.cache_read_per_m || 0.30, cacheWrite: p.cache_write_per_m || 3.75 };
+  // total_input includes cache_read + cache_create (see hook.py / parseCodexFile) — subtract
+  // them back out here so the fresh portion isn't billed twice, once at the input rate and
+  // once at the cache rate.
+  const freshInput = Math.max(0, (entry.total_input || 0) - (entry.cache_read || 0) - (entry.cache_create || 0));
+  const i  = freshInput               / 1e6 * rates.input;
+  const o  = (entry.output       || 0) / 1e6 * rates.output;
+  const cr = (entry.cache_read   || 0) / 1e6 * rates.cacheRead;
+  const cw = (entry.cache_create || 0) / 1e6 * rates.cacheWrite;
   return Math.round((i + o + cr + cw) * (p.usd_to_eur || 0.92) * 1e6) / 1e6;
 }
 
@@ -130,6 +250,12 @@ function aggEntries(entries, p) {
     calls:        entries.length,
     agents:       entries.filter(e => e.source === 'subagent').length,
   };
+}
+
+function byEngine(entries, prices) {
+  const claude = entries.filter(e => e.engine !== 'codex');
+  const codex  = entries.filter(e => e.engine === 'codex');
+  return { claude: aggEntries(claude, prices), codex: aggEntries(codex, prices) };
 }
 
 function computeStats(tokenLog, toolLog, prices) {
@@ -163,7 +289,7 @@ function computeStats(tokenLog, toolLog, prices) {
     d.topTurns = d.entries.slice().sort((a,b) => (b.total||0)-(a.total||0)).slice(0,5);
     const dayByProject = {};
     for (const e of d.entries) {
-      const proj = e.project || 'Unbekannt';
+      const proj = projectOf(e);
       if (!dayByProject[proj]) dayByProject[proj] = [];
       dayByProject[proj].push(e);
     }
@@ -174,7 +300,7 @@ function computeStats(tokenLog, toolLog, prices) {
 
   const byProject = {};
   for (const e of tokenLog) {
-    const proj = e.project || 'Unbekannt';
+    const proj = projectOf(e);
     if (!byProject[proj]) byProject[proj] = [];
     byProject[proj].push(e);
   }
@@ -191,13 +317,25 @@ function computeStats(tokenLog, toolLog, prices) {
     return tot > 0 ? Math.round(c/tot*100) : 0;
   })();
 
+  const todayEntries = tokenLog.filter(e => e.time.startsWith(todayS));
+  const weekEntries  = tokenLog.filter(e => new Date(e.time) >= weekStart);
+  const monthEntries = tokenLog.filter(e => new Date(e.time) >= monthStart);
+  const yearEntries  = tokenLog.filter(e => new Date(e.time) >= yearStart);
+
   return {
     hasData: true,
     session: aggEntries(sessionEntries, prices),
-    today:   aggEntries(tokenLog.filter(e => e.time.startsWith(todayS)), prices),
-    week:    aggEntries(tokenLog.filter(e => new Date(e.time) >= weekStart), prices),
-    month:   aggEntries(tokenLog.filter(e => new Date(e.time) >= monthStart), prices),
-    year:    aggEntries(tokenLog.filter(e => new Date(e.time) >= yearStart), prices),
+    today:   aggEntries(todayEntries, prices),
+    week:    aggEntries(weekEntries, prices),
+    month:   aggEntries(monthEntries, prices),
+    year:    aggEntries(yearEntries, prices),
+    engines: {
+      session: byEngine(sessionEntries, prices),
+      today:   byEngine(todayEntries, prices),
+      week:    byEngine(weekEntries, prices),
+      month:   byEngine(monthEntries, prices),
+      year:    byEngine(yearEntries, prices),
+    },
     byDay,
     projects,
     topTurns: tokenLog.slice().sort((a,b) => (b.total||0)-(a.total||0)).slice(0,5),
@@ -313,6 +451,21 @@ function getHtml() {
   .badge-main{background:rgba(0,150,255,.15);color:#4fc3f7}
   .badge-agent{background:rgba(180,0,255,.15);color:#ce93d8}
   .no-data{text-align:center;color:var(--vscode-descriptionForeground);font-size:12px;padding:24px;line-height:1.7}
+
+  /* ENGINE SPLIT */
+  .engine-wrap{background:var(--vscode-editor-background);border:1px solid var(--vscode-panel-border);border-radius:8px;padding:10px;margin-bottom:10px}
+  .engine-label{font-size:9px;text-transform:uppercase;letter-spacing:1.5px;color:var(--vscode-descriptionForeground);margin-bottom:6px}
+  .engine-row{display:flex;justify-content:space-between;align-items:center;padding:3px 0;font-size:11px}
+  .engine-row:not(:last-child){border-bottom:1px solid rgba(128,128,128,.08)}
+  .engine-name{display:flex;align-items:center;gap:6px;color:var(--vscode-foreground)}
+  .engine-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+  .engine-dot.claude{background:#ce7b4a}
+  .engine-dot.codex{background:#10a37f}
+  .engine-val{font-family:monospace;text-align:right}
+  .engine-cost{color:var(--vscode-descriptionForeground);margin-left:6px}
+  .engine-bar-bg{height:5px;background:var(--vscode-panel-border);border-radius:3px;overflow:hidden;margin-top:8px;display:flex}
+  .engine-bar-claude{height:100%;background:#ce7b4a}
+  .engine-bar-codex{height:100%;background:#10a37f}
 </style>
 </head>
 <body>
@@ -390,6 +543,8 @@ function render() {
       <div class="cache-hint">\${crHint}</div>
     </div>
 
+    \${renderEngineSplit(s.engines.session, 'Session')}
+
     <button class="panel-btn" onclick="togglePanel('mehr')">
       <span class="panel-btn-left">
         <span class="info-icon">i</span>
@@ -444,6 +599,31 @@ function togglePanel(id) {
   saveState();
 }
 
+function renderEngineSplit(eng, label) {
+  if (!eng) return '';
+  const c = eng.claude, x = eng.codex;
+  if (!c.calls && !x.calls) return '';
+  const totalCost = (c.cost_eur||0) + (x.cost_eur||0);
+  const claudePct = totalCost > 0 ? Math.round((c.cost_eur||0) / totalCost * 100) : (c.calls ? 100 : 0);
+  return \`
+    <div class="engine-wrap">
+      <div class="engine-label">Claude vs. Codex (\${label})</div>
+      <div class="engine-row">
+        <span class="engine-name"><span class="engine-dot claude"></span>Claude</span>
+        <span class="engine-val">\${fmt(c.total)}<span class="engine-cost">\${fmtEur(c.cost_eur)}</span></span>
+      </div>
+      <div class="engine-row">
+        <span class="engine-name"><span class="engine-dot codex"></span>Codex</span>
+        <span class="engine-val">\${fmt(x.total)}<span class="engine-cost">\${fmtEur(x.cost_eur)}</span></span>
+      </div>
+      <div class="engine-bar-bg">
+        <div class="engine-bar-claude" style="width:\${claudePct}%"></div>
+        <div class="engine-bar-codex" style="width:\${100-claudePct}%"></div>
+      </div>
+    </div>
+  \`;
+}
+
 function renderMehrInfos(s, dayData) {
   const tools = dayData ? dayData.toolBreakdown : s.toolBreakdown;
   const turns = dayData ? dayData.topTurns      : s.topTurns;
@@ -484,8 +664,16 @@ function renderMehrInfos(s, dayData) {
     </div>
   \` : '';
 
+  const enginePeriods = (!dayData && s.engines) ? \`
+    \${renderEngineSplit(s.engines.today, 'Heute')}
+    \${renderEngineSplit(s.engines.week,  'Woche')}
+    \${renderEngineSplit(s.engines.month, 'Monat')}
+    \${renderEngineSplit(s.engines.year,  'Jahr')}
+  \` : '';
+
   return \`
     \${dayProjHtml}
+    \${enginePeriods}
     <div class="section">
       <div class="section-title">Tool-Breakdown</div>
       <table class="table"><thead><tr><th>Tool</th><th class="num">Calls</th></tr></thead><tbody>\${toolRows}</tbody></table>
@@ -502,22 +690,37 @@ function renderPreisPanel() {
   const p = prices || {};
   const presetNames = ['Sonnet 4.6', 'Opus 4.8', 'Haiku 4.5'];
   const currentPreset = p.preset || 'Sonnet 4.6';
+  const codexPresetNames = ['GPT-5 (Codex)', 'GPT-5 mini (Codex)'];
+  const currentCodexPreset = p.codexPreset || 'GPT-5 (Codex)';
 
   const presetBtns = presetNames.map(name =>
     \`<button class="preset-btn\${name===currentPreset?' active':''}" onclick="applyPreset('\${name}')">\${name}</button>\`
   ).join('');
+  const codexPresetBtns = codexPresetNames.map(name =>
+    \`<button class="preset-btn codex-preset-btn\${name===currentCodexPreset?' active':''}" onclick="applyCodexPreset('\${name}')">\${name}</button>\`
+  ).join('');
 
   return \`
     <div class="section">
-      <div class="section-title">Preset</div>
+      <div class="section-title">Claude – Preset</div>
       <div class="preset-row">\${presetBtns}</div>
-      <div class="section-title">Preise (USD / 1M Tokens)</div>
+      <div class="section-title">Claude – Preise (USD / 1M Tokens)</div>
       <div class="prices-grid">
         <div class="price-field"><label class="price-label">Input</label><input class="price-input" id="p-input" type="number" step="0.01" value="\${p.input_per_m||3}"></div>
         <div class="price-field"><label class="price-label">Output</label><input class="price-input" id="p-output" type="number" step="0.01" value="\${p.output_per_m||15}"></div>
         <div class="price-field"><label class="price-label">Cache Read</label><input class="price-input" id="p-cr" type="number" step="0.01" value="\${p.cache_read_per_m||0.30}"></div>
         <div class="price-field"><label class="price-label">Cache Write</label><input class="price-input" id="p-cw" type="number" step="0.01" value="\${p.cache_write_per_m||3.75}"></div>
       </div>
+
+      <div class="section-title">Codex – Preset</div>
+      <div class="preset-row">\${codexPresetBtns}</div>
+      <div class="section-title">Codex – Preise (USD / 1M Tokens)</div>
+      <div class="prices-grid">
+        <div class="price-field"><label class="price-label">Input</label><input class="price-input" id="p-codex-input" type="number" step="0.01" value="\${p.codex_input_per_m||1.25}"></div>
+        <div class="price-field"><label class="price-label">Output</label><input class="price-input" id="p-codex-output" type="number" step="0.01" value="\${p.codex_output_per_m||10}"></div>
+        <div class="price-field"><label class="price-label">Cache Read</label><input class="price-input" id="p-codex-cr" type="number" step="0.01" value="\${p.codex_cache_read_per_m||0.125}"></div>
+      </div>
+
       <div class="price-field" style="margin-bottom:10px">
         <label class="price-label">USD → EUR Kurs</label>
         <input class="price-input" id="p-eur" type="number" step="0.001" value="\${p.usd_to_eur||0.92}">
@@ -556,22 +759,37 @@ function applyPreset(name) {
   set('p-output', p.output_per_m);
   set('p-cr',     p.cache_read_per_m);
   set('p-cw',     p.cache_write_per_m);
-  // Update active button
-  document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b.textContent === name));
+  // Update active button (Claude presets only)
+  document.querySelectorAll('.preset-btn:not(.codex-preset-btn)').forEach(b => b.classList.toggle('active', b.textContent === name));
+}
+
+function applyCodexPreset(name) {
+  if (!prices || !prices.codexPresets || !prices.codexPresets[name]) return;
+  const p = prices.codexPresets[name];
+  const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+  set('p-codex-input',  p.input_per_m);
+  set('p-codex-output', p.output_per_m);
+  set('p-codex-cr',     p.cache_read_per_m);
+  document.querySelectorAll('.codex-preset-btn').forEach(b => b.classList.toggle('active', b.textContent === name));
 }
 
 function savePrices() {
   const get = id => { const el = document.getElementById(id); return el ? parseFloat(el.value) || 0 : 0; };
-  // Detect which preset is active
   let preset = 'Custom';
-  document.querySelectorAll('.preset-btn').forEach(b => { if (b.classList.contains('active')) preset = b.textContent; });
+  document.querySelectorAll('.preset-btn:not(.codex-preset-btn)').forEach(b => { if (b.classList.contains('active')) preset = b.textContent; });
+  let codexPreset = 'Custom';
+  document.querySelectorAll('.codex-preset-btn').forEach(b => { if (b.classList.contains('active')) codexPreset = b.textContent; });
   vscode.postMessage({ command: 'savePrices', prices: {
     preset,
     input_per_m:       get('p-input'),
     output_per_m:      get('p-output'),
     cache_read_per_m:  get('p-cr'),
     cache_write_per_m: get('p-cw'),
-    usd_to_eur:        get('p-eur'),
+    codexPreset,
+    codex_input_per_m:      get('p-codex-input'),
+    codex_output_per_m:     get('p-codex-output'),
+    codex_cache_read_per_m: get('p-codex-cr'),
+    usd_to_eur: get('p-eur'),
   }});
 }
 

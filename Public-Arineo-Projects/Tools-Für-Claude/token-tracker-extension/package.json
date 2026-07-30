@@ -1,8 +1,8 @@
 {
   "name": "claude-token-tracker",
   "displayName": "Claude Token Tracker",
-  "description": "Tracks Claude Code token usage - per session, day, week, month, year",
-  "version": "0.1.0",
+  "description": "Tracks Claude Code and Codex CLI token usage - per session, day, week, month, year, engine",
+  "version": "0.2.0",
   "publisher": "JannisDegen",
   "engines": {
     "vscode": "^1.74.0"

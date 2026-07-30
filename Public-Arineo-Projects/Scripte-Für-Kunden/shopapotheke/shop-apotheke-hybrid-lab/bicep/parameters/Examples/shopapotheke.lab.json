@@ -15,10 +15,10 @@
       "value": "westeurope"
     },
     "vmSizeDc": {
-      "value": "Standard_D2s_v3"
+      "value": "Standard_B2ms"
     },
     "vmSizeClient": {
-      "value": "Standard_D2s_v3"
+      "value": "Standard_B2ms"
     },
     "adminUsername": {
       "value": "labadmin"

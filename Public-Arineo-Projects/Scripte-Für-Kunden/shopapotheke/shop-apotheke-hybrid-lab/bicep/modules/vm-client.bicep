@@ -5,11 +5,21 @@ param adminUsername string
 @secure()
 param adminPassword string
 param subnetId string
-param nsgId string
+param nsgId string = ''
+param vmNameOverride string = ''
+param nicNameOverride string = ''
+param diskNameOverride string = ''
+param useDynamicIp bool = false
 
-var vmName = 'vm-client-${customerName}'
-var nicName = 'nic-client-${customerName}'
-var osDiskName = 'disk-client-${customerName}'
+// Wenn vmNameOverride gesetzt ist (z.B. 'sae-weu-vm-client1-workday-test'), werden NIC/Disk
+// automatisch im selben Namensschema abgeleitet, damit der Praefix ueberall greift, ohne
+// dass jedes Mal ein eigener Override noetig ist. nicNameOverride/diskNameOverride bleiben
+// als expliziter Fallback verfuegbar, falls das Namensschema doch mal abweicht.
+var vmName = empty(vmNameOverride) ? 'vm-client-${customerName}' : vmNameOverride
+var derivedNicName = empty(vmNameOverride) ? 'nic-client-${customerName}' : replace(vmNameOverride, 'vm-', 'nic-')
+var derivedDiskName = empty(vmNameOverride) ? 'disk-client-${customerName}' : replace(vmNameOverride, 'vm-', 'disk-')
+var nicName = empty(nicNameOverride) ? derivedNicName : nicNameOverride
+var osDiskName = empty(diskNameOverride) ? derivedDiskName : diskNameOverride
 
 resource nic 'Microsoft.Network/networkInterfaces@2023-09-01' = {
   name: nicName
@@ -18,7 +28,12 @@ resource nic 'Microsoft.Network/networkInterfaces@2023-09-01' = {
     ipConfigurations: [
       {
         name: 'ipconfig1'
-        properties: {
+        properties: useDynamicIp ? {
+          privateIPAllocationMethod: 'Dynamic'
+          subnet: {
+            id: subnetId
+          }
+        } : {
           privateIPAllocationMethod: 'Static'
           privateIPAddress: '10.100.0.20'
           subnet: {
@@ -27,7 +42,7 @@ resource nic 'Microsoft.Network/networkInterfaces@2023-09-01' = {
         }
       }
     ]
-    networkSecurityGroup: {
+    networkSecurityGroup: empty(nsgId) ? null : {
       id: nsgId
     }
   }
@@ -53,9 +68,9 @@ resource vm 'Microsoft.Compute/virtualMachines@2023-09-01' = {
     }
     storageProfile: {
       imageReference: {
-        publisher: 'MicrosoftWindowsServer'
-        offer: 'WindowsServer'
-        sku: '2022-datacenter-g2'
+        publisher: 'MicrosoftWindowsDesktop'
+        offer: 'windows-11'
+        sku: 'win11-24h2-pro'
         version: 'latest'
       }
       osDisk: {
@@ -78,4 +93,4 @@ resource vm 'Microsoft.Compute/virtualMachines@2023-09-01' = {
 
 output vmId string = vm.id
 output vmName string = vm.name
-output privateIp string = '10.100.0.20'
+output privateIp string = nic.properties.ipConfigurations[0].properties.privateIPAddress

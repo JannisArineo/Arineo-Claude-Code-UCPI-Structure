@@ -1,7 +1,8 @@
 param location string
 param customerName string
+param vnetNameOverride string = ''
 
-var vnetName = 'vnet-${customerName}-lab'
+var vnetName = empty(vnetNameOverride) ? 'vnet-${customerName}-lab' : vnetNameOverride
 var subnetName = 'snet-ad-${customerName}'
 
 resource vnet 'Microsoft.Network/virtualNetworks@2023-09-01' = {

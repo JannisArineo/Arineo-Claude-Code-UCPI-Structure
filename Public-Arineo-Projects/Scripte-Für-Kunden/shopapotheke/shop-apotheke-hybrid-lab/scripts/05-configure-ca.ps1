@@ -28,68 +28,89 @@ if ($labUsers.Count -eq 0) {
 }
 Write-Host "$($labUsers.Count) Lab-User gefunden fuer Gruppe '$groupName'."
 
-# ── Gruppe sicherstellen ────────────────────────────────────────────────────────
-$existingGroupJson = az rest --method get --uri "https://graph.microsoft.com/v1.0/groups?`$filter=displayName eq '$groupName'&`$select=id" -o json
-if ($LASTEXITCODE -ne 0) {
-    throw "Gruppen-Lookup fehlgeschlagen (az rest ExitCode $LASTEXITCODE)."
-}
-$existingGroup = ($existingGroupJson | ConvertFrom-Json).value | Select-Object -First 1
+function Ensure-LabGroup {
+    param(
+        [Parameter(Mandatory)] [string]   $Name,
+        [Parameter(Mandatory)] [string]   $Description,
+        [Parameter(Mandatory)] [object[]] $Members
+    )
 
-if ($existingGroup) {
-    $groupId = $existingGroup.id
-    Write-Host "Gruppe '$groupName' existiert bereits ($groupId)."
-}
-else {
-    $tmpGroupBody = [System.IO.Path]::GetTempFileName()
-    try {
-        @{
-            displayName     = $groupName
-            mailEnabled     = $false
-            mailNickname    = ($groupName -replace '[^a-zA-Z0-9]', '')
-            securityEnabled = $true
-            description     = "Automatisch erstellt durch hybrid-lab deploy.ps1 - nur Testuser aus $DomainName"
-        } | ConvertTo-Json | Set-Content -Path $tmpGroupBody -Encoding UTF8
-        $groupResult = az rest --method post --uri "https://graph.microsoft.com/v1.0/groups" --body "@$tmpGroupBody" --headers "Content-Type=application/json" -o json
-        if ($LASTEXITCODE -ne 0) {
-            throw "Gruppe '$groupName' konnte nicht erstellt werden (az rest ExitCode $LASTEXITCODE)."
+    $existingGroupJson = az rest --method get --uri "https://graph.microsoft.com/v1.0/groups?`$filter=displayName eq '$Name'&`$select=id" -o json
+    if ($LASTEXITCODE -ne 0) {
+        throw "Gruppen-Lookup fuer '$Name' fehlgeschlagen (az rest ExitCode $LASTEXITCODE)."
+    }
+    $existingGroup = ($existingGroupJson | ConvertFrom-Json).value | Select-Object -First 1
+
+    if ($existingGroup) {
+        $groupId = $existingGroup.id
+        Write-Host "Gruppe '$Name' existiert bereits ($groupId)."
+    }
+    else {
+        $tmpGroupBody = [System.IO.Path]::GetTempFileName()
+        try {
+            @{
+                displayName     = $Name
+                mailEnabled     = $false
+                mailNickname    = ($Name -replace '[^a-zA-Z0-9]', '')
+                securityEnabled = $true
+                description     = $Description
+            } | ConvertTo-Json | Set-Content -Path $tmpGroupBody -Encoding UTF8
+            $groupResult = az rest --method post --uri "https://graph.microsoft.com/v1.0/groups" --body "@$tmpGroupBody" --headers "Content-Type=application/json" -o json
+            if ($LASTEXITCODE -ne 0) {
+                throw "Gruppe '$Name' konnte nicht erstellt werden (az rest ExitCode $LASTEXITCODE)."
+            }
+            $groupId = ($groupResult | ConvertFrom-Json).id
+            Write-Host "Gruppe '$Name' erstellt ($groupId)."
         }
-        $groupId = ($groupResult | ConvertFrom-Json).id
-        Write-Host "Gruppe '$groupName' erstellt ($groupId)."
-    }
-    finally {
-        Remove-Item -Path $tmpGroupBody -Force -ErrorAction SilentlyContinue
-    }
-}
-
-# ── Mitgliedschaft sicherstellen (nur hinzufuegen, was fehlt) ───────────────────
-$currentMembersJson = az rest --method get --uri "https://graph.microsoft.com/v1.0/groups/$groupId/members?`$select=id" -o json
-if ($LASTEXITCODE -ne 0) {
-    throw "Gruppenmitglieder konnten nicht gelesen werden (az rest ExitCode $LASTEXITCODE)."
-}
-$currentMemberIds = ($currentMembersJson | ConvertFrom-Json).value.id
-
-foreach ($u in $labUsers) {
-    if ($currentMemberIds -contains $u.id) {
-        continue
-    }
-    $tmpMemberBody = [System.IO.Path]::GetTempFileName()
-    try {
-        @{ '@odata.id' = "https://graph.microsoft.com/v1.0/directoryObjects/$($u.id)" } |
-            ConvertTo-Json | Set-Content -Path $tmpMemberBody -Encoding UTF8
-        az rest --method post --uri "https://graph.microsoft.com/v1.0/groups/$groupId/members/`$ref" --body "@$tmpMemberBody" --headers "Content-Type=application/json" | Out-Null
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "  + $($u.userPrincipalName) zur Gruppe hinzugefuegt."
-        }
-        else {
-            Write-Host "  FEHLER beim Hinzufuegen: $($u.userPrincipalName)" -ForegroundColor Red
+        finally {
+            Remove-Item -Path $tmpGroupBody -Force -ErrorAction SilentlyContinue
         }
     }
-    finally {
-        Remove-Item -Path $tmpMemberBody -Force -ErrorAction SilentlyContinue
+
+    $currentMembersJson = az rest --method get --uri "https://graph.microsoft.com/v1.0/groups/$groupId/members?`$select=id" -o json
+    if ($LASTEXITCODE -ne 0) {
+        throw "Gruppenmitglieder von '$Name' konnten nicht gelesen werden (az rest ExitCode $LASTEXITCODE)."
     }
+    $currentMemberIds = ($currentMembersJson | ConvertFrom-Json).value.id
+
+    foreach ($u in $Members) {
+        if ($currentMemberIds -contains $u.id) {
+            continue
+        }
+        $tmpMemberBody = [System.IO.Path]::GetTempFileName()
+        try {
+            @{ '@odata.id' = "https://graph.microsoft.com/v1.0/directoryObjects/$($u.id)" } |
+                ConvertTo-Json | Set-Content -Path $tmpMemberBody -Encoding UTF8
+            az rest --method post --uri "https://graph.microsoft.com/v1.0/groups/$groupId/members/`$ref" --body "@$tmpMemberBody" --headers "Content-Type=application/json" | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "  + $($u.userPrincipalName) zur Gruppe '$Name' hinzugefuegt."
+            }
+            else {
+                Write-Host "  FEHLER beim Hinzufuegen zu '$Name': $($u.userPrincipalName)" -ForegroundColor Red
+            }
+        }
+        finally {
+            Remove-Item -Path $tmpMemberBody -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    return $groupId
 }
 
-# ── CA Policies, ausschliesslich gescoped auf die Lab-Gruppe ────────────────────
+# ── Lab-Users-Gruppe: alle per Sync erstellten Testuser ─────────────────────────
+$groupId = Ensure-LabGroup -Name $groupName -Description "Automatisch erstellt durch hybrid-lab deploy.ps1 - nur Testuser aus $DomainName" -Members $labUsers
+
+# ── Lab-Admins-Gruppe: EIN dediziertes Testkonto als "Admin"-Persona -────────────
+# Guardrail: das ist KEINE echte Entra-Rolle (Global Administrator o.ae.) und
+# betrifft nie echte Tenant-Admins - nur ein per Sync erstellter Lab-Testuser wird
+# hier als Stellvertreter fuer die "Admin Session 4h"-Anforderung genutzt. Eine
+# echte rollenbasierte Policy auf Global Administrators wuerde reale, produktive
+# Admin-Konten treffen (siehe Guardrail-Kommentar oben zum Vorfall vom 06.07.2026).
+$adminGroupName = "LAB-Admins-$CustomerName"
+$labAdminUsers = @($labUsers | Select-Object -First 1)
+$adminGroupId = Ensure-LabGroup -Name $adminGroupName -Description "Automatisch erstellt durch hybrid-lab deploy.ps1 - Test-Admin-Persona (KEINE echte Entra-Rolle) aus $DomainName" -Members $labAdminUsers
+
+# ── CA Policies, ausschliesslich gescoped auf die Lab-Gruppen ───────────────────
 $existingPoliciesJson = az rest --method get --uri "$graphUri`?`$select=displayName" -o json
 if ($LASTEXITCODE -ne 0) {
     throw "Bestehende CA Policies konnten nicht gelesen werden (az rest ExitCode $LASTEXITCODE)."
@@ -136,10 +157,27 @@ if ($MfaForAll) {
     }
 }
 
-# Kein separates Admin-vs-User-Session-Limit mehr: die Lab-Gruppe enthaelt nur
-# synced Testuser ohne Entra-Rollen, eine rollenbasierte Admin-Unterscheidung wuerde
-# sonst wieder auf echte, tenant-weite Global Administrators zugreifen muessen.
-# $AdminSessionHours bleibt Parameter fuer Kompatibilitaet mit deploy.ps1, wird hier nicht verwendet.
+# Admin-Session-Policy: gescoped auf die Lab-Admins-Gruppe (Test-Persona, siehe
+# Guardrail-Kommentar oben) statt auf eine echte Entra-Rolle wie Global Administrator -
+# so bleibt der Blast-Radius auf das Lab beschraenkt.
+New-CaPolicy -Name "LAB - Admin Session $AdminSessionHours Stunden ($CustomerName)" -Body @{
+    displayName = "LAB - Admin Session $AdminSessionHours Stunden ($CustomerName)"
+    state       = "enabled"
+    conditions  = @{
+        users        = @{ includeGroups = @($adminGroupId) }
+        applications = @{ includeApplications = @("All") }
+    }
+    sessionControls = @{
+        signInFrequency = @{
+            value              = $AdminSessionHours
+            type               = "hours"
+            isEnabled          = $true
+            authenticationType = "primaryAndSecondaryAuthentication"
+            frequencyInterval  = "timeBased"
+        }
+    }
+}
+
 New-CaPolicy -Name "LAB - Session $UserSessionHours Stunden ($CustomerName)" -Body @{
     displayName = "LAB - Session $UserSessionHours Stunden ($CustomerName)"
     state       = "enabled"

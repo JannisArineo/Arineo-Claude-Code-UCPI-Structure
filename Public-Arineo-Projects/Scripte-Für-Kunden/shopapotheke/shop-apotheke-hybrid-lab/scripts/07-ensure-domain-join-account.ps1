@@ -1,7 +1,8 @@
 #Requires -RunAsAdministrator
 param(
     [Parameter(Mandatory)] [string] $UserName,
-    [Parameter(Mandatory)] [string] $Password
+    [Parameter(Mandatory)] [string] $Password,
+    [string] $UpnSuffix
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,6 +12,7 @@ Import-Module ActiveDirectory
 $domainDn = (Get-ADDomain).DistinguishedName
 $ou = "OU=LabServiceAccounts,$domainDn"
 $securePassword = ConvertTo-SecureString $Password -AsPlainText -Force
+if (-not $UpnSuffix) { $UpnSuffix = (Get-ADDomain).DNSRoot }
 
 if (-not (Get-ADOrganizationalUnit -LDAPFilter '(ou=LabServiceAccounts)' -SearchBase $domainDn -SearchScope OneLevel -ErrorAction SilentlyContinue)) {
     New-ADOrganizationalUnit -Name 'LabServiceAccounts' -Path $domainDn -ProtectedFromAccidentalDeletion $false
@@ -19,14 +21,14 @@ if (-not (Get-ADOrganizationalUnit -LDAPFilter '(ou=LabServiceAccounts)' -Search
 $existing = Get-ADUser -Filter "SamAccountName -eq '$UserName'" -ErrorAction SilentlyContinue
 if ($existing) {
     Set-ADAccountPassword -Identity $existing -Reset -NewPassword $securePassword
-    Set-ADUser -Identity $existing -PasswordNeverExpires $true
+    Set-ADUser -Identity $existing -PasswordNeverExpires $true -UserPrincipalName "$UserName@$UpnSuffix"
     Enable-ADAccount -Identity $existing
     $action = 'Updated'
 } else {
     New-ADUser `
         -Name 'Lab Domain Join Account' `
         -SamAccountName $UserName `
-        -UserPrincipalName "$UserName@$((Get-ADDomain).DNSRoot)" `
+        -UserPrincipalName "$UserName@$UpnSuffix" `
         -Path $ou `
         -AccountPassword $securePassword `
         -Enabled $true `

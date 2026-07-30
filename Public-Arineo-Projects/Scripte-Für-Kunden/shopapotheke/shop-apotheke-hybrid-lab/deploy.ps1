@@ -389,8 +389,11 @@ function Get-LabCredentialRows {
         [string] $CredentialFile,
         [object] $NamePool,
         [int]    $Count,
-        [string] $DomainName
+        [string] $DomainName,
+        [string] $UpnSuffix
     )
+
+    if (-not $UpnSuffix) { $UpnSuffix = $DomainName }
 
     $rows = @()
     if (Test-Path $CredentialFile) {
@@ -419,14 +422,27 @@ function Get-LabCredentialRows {
             FirstName      = $firstName
             LastName       = $lastName
             SamAccountName = $sam
-            UPN            = "$sam@$DomainName"
             Password       = New-LabPassword -Prefix 'Lab'
         }
     }
 
     $rows = @($rows | Select-Object -First $Count)
+
+    # UPN (Cloud/UpnSuffix) und LocalUpn (interner AD-DNS-Name) werden bei JEDEM Run aus den
+    # aktuellen DomainName/UpnSuffix-Werten neu berechnet, damit die Datei nie mit einem
+    # veralteten UPN stehen bleibt - siehe Get-JoinCredential fuer dasselbe Muster.
+    $rows = $rows | ForEach-Object {
+        [PSCustomObject]@{
+            FirstName      = $_.FirstName
+            LastName       = $_.LastName
+            SamAccountName = $_.SamAccountName
+            UPN            = "$($_.SamAccountName)@$UpnSuffix"
+            LocalUpn       = "$($_.SamAccountName)@$DomainName"
+            Password       = $_.Password
+        }
+    }
+
     $rows |
-        Select-Object FirstName, LastName, SamAccountName, UPN, Password |
         ConvertTo-Csv -NoTypeInformation |
         Set-Content $CredentialFile -Encoding UTF8
     return $rows
@@ -435,20 +451,37 @@ function Get-LabCredentialRows {
 function Get-JoinCredential {
     param(
         [string] $CredentialFile,
-        [string] $DomainName
+        [string] $DomainName,
+        [string] $UpnSuffix
     )
+
+    if (-not $UpnSuffix) { $UpnSuffix = $DomainName }
+
+    # UserName/Password bleiben stabil ueber mehrere Runs (aus der bestehenden Datei
+    # uebernommen); UPN und LocalUpn werden dagegen bei JEDEM Run frisch aus DomainName/
+    # UpnSuffix neu geschrieben, damit die Datei nie mit einem veralteten UPN stehen bleibt
+    # (z.B. wenn der UpnSuffix nachtraeglich pro Lab geaendert wird).
+    $userName = 'labjoin'
+    $password = $null
 
     if (Test-Path $CredentialFile) {
         $csvText = Get-Content $CredentialFile | Where-Object { $_ -and $_ -notmatch '^\s*#' }
         if ($csvText) {
-            return @($csvText | ConvertFrom-Csv)[0]
+            $existing = @($csvText | ConvertFrom-Csv)[0]
+            $userName = $existing.UserName
+            $password = $existing.Password
         }
     }
 
+    if (-not $password) {
+        $password = New-LabPassword -Prefix 'Join'
+    }
+
     $row = [PSCustomObject]@{
-        UserName = 'labjoin'
-        UPN      = "labjoin@$DomainName"
-        Password = New-LabPassword -Prefix 'Join'
+        UserName = $userName
+        UPN      = "$userName@$UpnSuffix"
+        LocalUpn = "$userName@$DomainName"
+        Password = $password
     }
     $row | ConvertTo-Csv -NoTypeInformation | Set-Content $CredentialFile -Encoding UTF8
     return $row
@@ -503,6 +536,8 @@ function Write-LocalValidationReport {
         [string] $ResourceGroupName,
         [string] $DcVmName,
         [string] $ClientVmName,
+        [string] $DcPrivateIp,
+        [string] $ClientPrivateIp,
         [string] $CredentialFile,
         [string] $JoinCredentialFile,
         [object] $LoginResult,
@@ -519,10 +554,10 @@ Datum: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
 
 - Resource Group: $ResourceGroupName
 - Domain: $DomainName
-- DC VM: $DcVmName / 10.100.0.10
-- Client VM: $ClientVmName / 10.100.0.20
+- DC VM: $DcVmName / $DcPrivateIp
+- Client VM: $ClientVmName / $ClientPrivateIp
 - Lokale AD-Testuser: erstellt/aktualisiert
-- Client-DNS: 10.100.0.10
+- Client-DNS: $DcPrivateIp
 - Client Domain Join: $($LoginResult.Domain)
 - Testuser-Login-Pruefung: $($LoginResult.CredentialValidation)
 - DC RDP Service: $($DcRdpResult.TermService), Listener: $($DcRdpResult.RdpListener)
@@ -700,6 +735,54 @@ function Wait-ForEntraConnectConfiguration {
     throw "[4d/4d] ADSync wurde nach $TimeoutMinutes Minuten nicht gefunden."
 }
 
+function Test-NoForeignHybridSync {
+    param(
+        [Parameter(Mandatory)] [string] $DomainName
+    )
+
+    Write-Status "[4/0] Preflight: pruefe Tenant auf bestehende Hybrid-Identity-Konfiguration aus anderer Domain ..."
+    $dcSuffix = 'DC=' + ($DomainName -split '\.' -join ',DC=')
+
+    $orgJson = az rest --method get --uri "https://graph.microsoft.com/v1.0/organization?`$select=onPremisesSyncEnabled,onPremisesLastSyncDateTime" -o json
+    if ($LASTEXITCODE -ne 0) {
+        throw "[4/0] Tenant-Organisationsdaten konnten nicht gelesen werden (az rest ExitCode $LASTEXITCODE). Ohne diese Pruefung wird [4/6] nicht gestartet."
+    }
+    $org = (($orgJson | ConvertFrom-Json).value | Select-Object -First 1)
+
+    $syncedUsersJson = az rest --method get --uri "https://graph.microsoft.com/v1.0/users?`$filter=onPremisesSyncEnabled eq true&`$select=onPremisesDistinguishedName" -o json
+    if ($LASTEXITCODE -ne 0) {
+        throw "[4/0] Bestehende synced User im Tenant konnten nicht gelesen werden (az rest ExitCode $LASTEXITCODE). Ohne diese Pruefung wird [4/6] nicht gestartet."
+    }
+    $syncedUsers = @(($syncedUsersJson | ConvertFrom-Json).value)
+    $foreignSyncedUsers = @($syncedUsers | Where-Object { $_.onPremisesDistinguishedName -and $_.onPremisesDistinguishedName -notlike "*$dcSuffix" })
+
+    if ($foreignSyncedUsers.Count -gt 0) {
+        $foreignDomains = @($foreignSyncedUsers | ForEach-Object {
+            $dcParts = [regex]::Matches($_.onPremisesDistinguishedName, 'DC=([^,]+)') | ForEach-Object { $_.Groups[1].Value }
+            if ($dcParts) { $dcParts -join '.' }
+        } | Sort-Object -Unique)
+
+        Write-Host ""
+        Write-Host "[4/0] Achtung: Im Tenant existieren bereits $($foreignSyncedUsers.Count) synced User aus einer ANDEREN AD-Domain (nicht '$dcSuffix')." -ForegroundColor Yellow
+        Write-Host "        Gefundene Fremd-Domain(s): $($foreignDomains -join ', ')" -ForegroundColor Yellow
+        Write-Host "        Das kann eine bestehende, vermutlich produktive Hybrid-Identity-/Entra-Connect-Konfiguration sein -" -ForegroundColor Yellow
+        Write-Host "        ein zweiter Entra-Connect-Server aus diesem Lab koennte diese gefaehrden (Sync-Konflikt, moegliche Deaktivierung des bestehenden Connectors)." -ForegroundColor Yellow
+        Write-Host "        Es kann aber auch harmloser Restmuell aus frueheren Lab-Laeufen in diesem Tenant sein (z.B. Playground)." -ForegroundColor Yellow
+        Write-Host ""
+        $answer = Read-Host "Trotzdem fortfahren? Nur 'y' fortfahren, alles andere bricht ab"
+        if ($answer -notmatch '^[yY]$') {
+            throw "[4/0] Abbruch durch Benutzer (Fremd-Domain(s) im Tenant gefunden: $($foreignDomains -join ', '))."
+        }
+        Write-Status "[4/0] Fortfahren trotz Fremd-Domain(s) $($foreignDomains -join ', ') - vom Benutzer bestaetigt." Yellow
+    }
+
+    if ($org.onPremisesSyncEnabled) {
+        Write-Status "[4/0] Achtung: Tenant meldet onPremisesSyncEnabled=true, aber keine synced User aus fremder Domain gefunden (LastSync: $($org.onPremisesLastSyncDateTime)). Ungewoehnlicher Zwischenzustand - manuell im Entra Admin Center pruefen, bevor fortgefahren wird." Yellow
+    }
+
+    Write-Status "[4/0] Preflight ok - kein Hinweis auf bestehende Hybrid-Konfiguration aus einer anderen Domain." Green
+}
+
 function Get-AdSyncModuleBootstrap {
     return @'
 $moduleCandidates = @(
@@ -769,21 +852,47 @@ $params            = Get-Content $ParametersFile | ConvertFrom-Json
 $customerName      = $params.parameters.customerName.value
 $domainName        = $params.parameters.domainName.value
 $domainNetbios     = $params.parameters.domainNetbios.value
-$resourceGroupName = "rg-hybrid-lab-$customerName"
-$dcVmName          = "vm-dc-$customerName"
-$clientVmName      = "vm-client-$customerName"
+$adminUsername     = if ($params.parameters.adminUsername.value) { $params.parameters.adminUsername.value } else { 'labadmin' }
+# Optional: echte, verifizierte Cloud-Domain fuer die Testuser-UPNs, falls sie vom internen
+# AD-DNS-Namen (domainName) abweicht. Wird als zusaetzlicher UPN-Suffix am Forest registriert.
+$upnSuffix         = if ($params.parameters.upnSuffix.value) { $params.parameters.upnSuffix.value } else { $domainName }
 
-# KeyVault-Name enthaelt einen Bicep-seitigen uniqueString()-Hash (siehe keyvault.bicep) und
-# kann daher hier nicht exakt nachgerechnet werden. Der echte Name wird nach [1/6] aus dem
-# Deployment-Output uebernommen und persistiert; bis dahin dient dies nur als Platzhalter.
-$kvNameStateFile = "$PSScriptRoot/bicep/parameters/generated/$customerName.keyvault-name.txt"
-if (Test-Path $kvNameStateFile) {
-    $keyVaultName = (Get-Content $kvNameStateFile -Raw).Trim()
-} else {
-    $keyVaultName = '(wird nach [1/6] bekannt)'
+# Optional: Tenant, in den Entra Connect tatsaechlich synct, falls er vom ARM-Tenant
+# ($TenantId, Besitzer der Azure-Subscription) abweicht (z.B. Playground statt Kunde).
+# Faellt auf $TenantId zurueck, wenn nicht gesetzt - dann sind ARM- und Sync-Tenant identisch
+# und es aendert sich nichts am bisherigen Verhalten.
+$entraTenantId     = if ($params.parameters.entraTenantId.value) { $params.parameters.entraTenantId.value } else { $TenantId }
+
+# Optional: kleinere/guenstigere Ziel-VM-Groesse fuer den Dauerbetrieb nach dem Setup.
+# vmSizeDc/vmSizeClient (Bicep-Parameter) bleiben die Install-Groesse - waehrend Forest-
+# Promotion und Entra-Connect-Installation braucht es konstante, nicht gedrosselte CPU-
+# Leistung. Fallback: wenn kein *Final-Wert gesetzt ist, bleibt die Groesse unveraendert.
+$vmSizeDcFinal     = if ($params.parameters.vmSizeDcFinal.value) { $params.parameters.vmSizeDcFinal.value } else { $params.parameters.vmSizeDc.value }
+$vmSizeClientFinal = if ($params.parameters.vmSizeClientFinal.value) { $params.parameters.vmSizeClientFinal.value } else { $params.parameters.vmSizeClient.value }
+
+# Landing-Zone-Modus: vorhandenes VNet + eigene Namenskonvention statt isoliertem Lab-Netz.
+# Wenn die Parameterdatei diese Felder nicht hat (aeltere/Playground-Dateien), gilt weiterhin
+# das bisherige Verhalten (eigenes VNet, rg-hybrid-lab-<customerName>-Namensschema).
+$useExistingNetwork = [bool]($params.parameters.useExistingNetwork.value)
+$resourceGroupName  = if ($params.parameters.resourceGroupNameOverride.value) { $params.parameters.resourceGroupNameOverride.value } else { "rg-hybrid-lab-$customerName" }
+$dcVmName           = if ($params.parameters.dcVmNameOverride.value) { $params.parameters.dcVmNameOverride.value } else { "vm-dc-$customerName" }
+$clientVmName       = if ($params.parameters.clientVmNameOverride.value) { $params.parameters.clientVmNameOverride.value } else { "vm-client-$customerName" }
+
+$subscriptionName = az account show --query name -o tsv 2>$null
+
+Write-Host ""
+Write-Host "Folgendes Lab wird jetzt deployt:" -ForegroundColor Yellow
+Write-Host "  Tenant ID:      $TenantId"
+Write-Host "  Subscription:   $subscriptionName ($SubscriptionId)"
+Write-Host "  Kunde:          $customerName"
+Write-Host "  Domain:         $domainName"
+Write-Host "  Resource Group: $resourceGroupName"
+Write-Host ""
+$confirmName = Read-Host "Zum Fortfahren exakten Kundennamen eintippen ('$customerName')"
+if ($confirmName -ne $customerName) {
+    Write-Error "Kundenname stimmt nicht ueberein ('$confirmName' vs. '$customerName') - Deployment wird abgebrochen."
+    exit 1
 }
-
-Write-Host "Kunde:  $customerName  |  Domain: $domainName  |  RG: $resourceGroupName"
 Write-Host ""
 
 # ── [1/6] Bicep ───────────────────────────────────────────────────────────────
@@ -792,13 +901,6 @@ $dcVmExists     = az vm show --resource-group $resourceGroupName --name $dcVmNam
 $clientVmExists = az vm show --resource-group $resourceGroupName --name $clientVmName --query name -o tsv 2>$null
 if ($rgState -eq 'Succeeded' -and $dcVmExists -eq $dcVmName -and $clientVmExists -eq $clientVmName) {
     Write-Host "[1/6] Infrastruktur bereits vorhanden – wird uebersprungen." -ForegroundColor Gray
-    if (-not (Test-Path $kvNameStateFile)) {
-        $existingKv = az resource list -g $resourceGroupName --resource-type "Microsoft.KeyVault/vaults" --query "[0].name" -o tsv 2>$null
-        if ($existingKv) {
-            $keyVaultName = $existingKv
-            Set-Content -Path $kvNameStateFile -Value $keyVaultName -Encoding UTF8 -NoNewline
-        }
-    }
 } else {
     if ($rgState -eq 'Succeeded') {
         Write-Host "[1/6] Resource Group existiert, aber Infrastruktur ist unvollstaendig – Bicep wird erneut ausgefuehrt." -ForegroundColor Yellow
@@ -806,7 +908,7 @@ if ($rgState -eq 'Succeeded' -and $dcVmExists -eq $dcVmName -and $clientVmExists
     if (-not $AdminPassword) { $AdminPassword = Read-Host "VM Admin-Passwort" -AsSecureString }
     $adminPwd = [System.Net.NetworkCredential]::new('', $AdminPassword).Password
 
-    Step-Start "[1/6] Bicep deployen (VNet, NSG, VMs, KeyVault) ..."
+    Step-Start "[1/6] Bicep deployen (VNet, NSG, VMs) ..."
     $deploymentName = "hybrid-lab-$customerName"
 
     # Password sicher als ARM-JSON (verhindert Shell-Escaping-Probleme)
@@ -866,17 +968,31 @@ if ($rgState -eq 'Succeeded' -and $dcVmExists -eq $dcVmName -and $clientVmExists
         Write-Error "[1/6] Bicep lieferte keine Outputs. Pruefe das Portal.`nStdout-Anfang:`n$(Get-TextPreview $deployOutput)`nStderr-Anfang:`n$(Get-TextPreview $deployErr)"
         exit 1
     }
-    $dcVmName     = $deployResult.properties.outputs.dcVmName.value
-    $clientVmName = $deployResult.properties.outputs.clientVmName.value
-    $keyVaultName = $deployResult.properties.outputs.keyVaultName.value
-    Set-Content -Path $kvNameStateFile -Value $keyVaultName -Encoding UTF8 -NoNewline
+    $dcVmName       = $deployResult.properties.outputs.dcVmName.value
+    $clientVmName   = $deployResult.properties.outputs.clientVmName.value
+    $dcPrivateIp    = $deployResult.properties.outputs.dcPrivateIp.value
+    $clientPrivateIp = $deployResult.properties.outputs.clientPrivateIp.value
     Step-Done "[1/6] ✓ Infrastruktur erstellt: DC=$dcVmName"
+}
+
+if (-not $dcPrivateIp) {
+    # [1/6] wurde uebersprungen (Infrastruktur existierte schon) - IP live ueber die tatsaechlich
+    # an der VM haengende NIC lesen (nicht ueber einen angenommenen NIC-Namen), damit das
+    # unabhaengig vom verwendeten Namensschema (Playground vs. sae-weu-Landing-Zone) funktioniert.
+    $dcNicId     = az vm show --resource-group $resourceGroupName --name $dcVmName --query "networkProfile.networkInterfaces[0].id" -o tsv 2>$null
+    $clientNicId = az vm show --resource-group $resourceGroupName --name $clientVmName --query "networkProfile.networkInterfaces[0].id" -o tsv 2>$null
+    if ($dcNicId) { $dcPrivateIp = az network nic show --ids $dcNicId --query "ipConfigurations[0].privateIPAddress" -o tsv 2>$null }
+    if ($clientNicId) { $clientPrivateIp = az network nic show --ids $clientNicId --query "ipConfigurations[0].privateIPAddress" -o tsv 2>$null }
 }
 
 $rg = $resourceGroupName
 $vm = $dcVmName
 
-Ensure-AzurePlatformRdpRule -SubscriptionId $SubscriptionId -RG $rg -CustomerName $customerName
+if ($useExistingNetwork) {
+    Write-Host "[1/6] useExistingNetwork aktiv - eigene Lab-NSG/RDP-Regel wird uebersprungen (Landing-Zone verwaltet das Netzwerk selbst)." -ForegroundColor Gray
+} else {
+    Ensure-AzurePlatformRdpRule -SubscriptionId $SubscriptionId -RG $rg -CustomerName $customerName
+}
 
 # ── [2/6] Domain Controller ───────────────────────────────────────────────────
 Wait-ForVmRunCommand -RG $rg -VM $vm -Label "[2/6] DC VM RunCommand"
@@ -900,6 +1016,7 @@ if ($dcState -match '^DOMAIN_READY:' -or $dcState -match '^DOMAIN_WAIT:') {
     Step-Start "[2b/2] Domain erstellen + DC promoten (VM startet danach neu) ..."
     $promoteCmd = "Import-Module ADDSDeployment; Install-ADDSForest" +
         " -DomainName '$domainName' -DomainNetbiosName '$domainNetbios'" +
+        " -ForestMode 'Win2012R2' -DomainMode 'Win2012R2'" +
         " -SafeModeAdministratorPassword (ConvertTo-SecureString '$safePwd' -AsPlainText -Force)" +
         " -InstallDns -Force -NoRebootOnCompletion:`$false"
     Invoke-AzVmRun -RG $rg -VM $vm -Script $promoteCmd -TimeoutSeconds 1800
@@ -922,7 +1039,7 @@ $localReportFile = Join-Path $reportDir "$(Get-Date -Format 'yyyy-MM-dd')-$custo
 
 Step-Start "[3a/3] Lokale AD-Testuser sicherstellen ..."
 $pool = Get-Content "$PSScriptRoot/data/usernames.json" | ConvertFrom-Json
-$credentialRows = @(Get-LabCredentialRows -CredentialFile $credentialFile -NamePool $pool -Count $count -DomainName $domainName)
+$credentialRows = @(Get-LabCredentialRows -CredentialFile $credentialFile -NamePool $pool -Count $count -DomainName $domainName -UpnSuffix $upnSuffix)
 $users = $credentialRows | ForEach-Object {
     [PSCustomObject]@{
         FirstName      = $_.FirstName
@@ -936,7 +1053,7 @@ $ensureUsersResult = Invoke-AzVmScriptFile `
     -RG $rg `
     -VM $vm `
     -Path "$PSScriptRoot/scripts/06-ensure-local-ad-testusers.ps1" `
-    -Parameters @("DomainName=$domainName", "UsersJson=$usersJson") `
+    -Parameters @("DomainName=$domainName", "UsersJson=$usersJson", "UpnSuffix=$upnSuffix", "AdminUserName=$adminUsername") `
     -TimeoutSeconds 900
 $labUserCountScript = 'Import-Module ActiveDirectory; $domainDn = (Get-ADDomain).DistinguishedName; $ou = "OU=LabUsers,$domainDn"; (Get-ADUser -SearchBase $ou -Filter * | Measure-Object).Count'
 $userCount = [int]((Invoke-AzVmCmd -RG $rg -VM $vm -Script $labUserCountScript) -replace '\D','')
@@ -946,12 +1063,12 @@ if ($userCount -lt $count) {
 Step-Done "[3a/3] ✓ $userCount lokale AD-Testuser bereit"
 
 Step-Start "[3b/3] Client DNS setzen + Domain Join ..."
-$joinCredential = Get-JoinCredential -CredentialFile $joinCredentialFile -DomainName $domainName
+$joinCredential = Get-JoinCredential -CredentialFile $joinCredentialFile -DomainName $domainName -UpnSuffix $upnSuffix
 $joinAccountResult = Invoke-AzVmScriptFile `
     -RG $rg `
     -VM $vm `
     -Path "$PSScriptRoot/scripts/07-ensure-domain-join-account.ps1" `
-    -Parameters @("UserName=$($joinCredential.UserName)", "Password=$($joinCredential.Password)") `
+    -Parameters @("UserName=$($joinCredential.UserName)", "Password=$($joinCredential.Password)", "UpnSuffix=$upnSuffix") `
     -TimeoutSeconds 600
 Write-Status "[3b/3] Domain-Join-Konto bereit: $(Get-TextPreview $joinAccountResult 3)"
 
@@ -963,7 +1080,7 @@ $clientJoinResultText = Invoke-AzVmScriptFile `
     -Parameters @(
         "DomainName=$domainName",
         "DomainNetbios=$domainNetbios",
-        'DcIp=10.100.0.10',
+        "DcIp=$dcPrivateIp",
         "JoinUserName=$($joinCredential.UserName)",
         "JoinPassword=$($joinCredential.Password)"
     ) `
@@ -989,7 +1106,7 @@ $loginResultText = Invoke-AzVmScriptFile `
         "DomainName=$domainName",
         "TestUserSam=$($testUser.SamAccountName)",
         "TestUserPassword=$($testUser.Password)",
-        'DcIp=10.100.0.10'
+        "DcIp=$dcPrivateIp"
     ) `
     -TimeoutSeconds 600
 $loginResult = ConvertFrom-RunCommandJson -Text $loginResultText -Label '[3c/3] Login-Test Ergebnis'
@@ -1005,6 +1122,8 @@ Write-LocalValidationReport `
     -ResourceGroupName $resourceGroupName `
     -DcVmName $dcVmName `
     -ClientVmName $clientVmName `
+    -DcPrivateIp $dcPrivateIp `
+    -ClientPrivateIp $clientPrivateIp `
     -CredentialFile $credentialFile `
     -JoinCredentialFile $joinCredentialFile `
     -LoginResult $loginResult `
@@ -1022,6 +1141,13 @@ if ($SkipEntraConnect) {
     Write-Host "  Client Login: $($loginResult.TestedUser)"
     Write-Host ""
     return
+}
+
+if ($entraTenantId -eq $TenantId) {
+    Test-NoForeignHybridSync -DomainName $domainName
+}
+else {
+    Write-Status "[4/0] Preflight uebersprungen - Entra-Sync-Ziel-Tenant ($entraTenantId) weicht vom ARM-Tenant ($TenantId) ab; die aktuelle az-Session steckt noch im ARM-Tenant, eine Pruefung hier wuerde also den falschen Tenant abfragen." Yellow
 }
 
 # ── [4/6] Entra Connect ───────────────────────────────────────────────────────
@@ -1148,20 +1274,114 @@ else {
 }
 Step-Done "[5/6] ✓ Sync abgeschlossen"
 
+# ── [5b/6] VM-Groessen auf Ziel-Groesse verkleinern (optional) ────────────────
+function Resize-LabVm {
+    param(
+        [Parameter(Mandatory)] [string] $RG,
+        [Parameter(Mandatory)] [string] $VmName,
+        [Parameter(Mandatory)] [string] $CurrentSize,
+        [Parameter(Mandatory)] [string] $TargetSize
+    )
+
+    if ($CurrentSize -eq $TargetSize) {
+        Write-Status "[5b/6] '$VmName' bleibt bei $CurrentSize (keine Ziel-Groesse konfiguriert oder bereits gleich)."
+        return
+    }
+
+    Write-Status "[5b/6] Verkleinere '$VmName' von $CurrentSize auf $TargetSize (Stop -> Resize -> Start) ..."
+    az vm deallocate --resource-group $RG --name $VmName | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "[5b/6] Deallocate von '$VmName' fehlgeschlagen (ExitCode $LASTEXITCODE)." }
+
+    az vm resize --resource-group $RG --name $VmName --size $TargetSize | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "[5b/6] Resize von '$VmName' auf '$TargetSize' fehlgeschlagen (ExitCode $LASTEXITCODE)." }
+
+    az vm start --resource-group $RG --name $VmName | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "[5b/6] Start von '$VmName' nach Resize fehlgeschlagen (ExitCode $LASTEXITCODE)." }
+
+    Write-Status "[5b/6] ✓ '$VmName' laeuft jetzt als $TargetSize." Green
+}
+
+Step-Start "[5b/6] VM-Groessen auf Ziel-Groesse anpassen ..."
+Resize-LabVm -RG $rg -VmName $vm -CurrentSize $params.parameters.vmSizeDc.value -TargetSize $vmSizeDcFinal
+Resize-LabVm -RG $rg -VmName $clientVmName -CurrentSize $params.parameters.vmSizeClient.value -TargetSize $vmSizeClientFinal
+Step-Done "[5b/6] ✓ VM-Groessen geprueft/angepasst"
+
 # ── [6/6] CA Policies ─────────────────────────────────────────────────────────
+function Test-NoSecurityDefaultsConflict {
+    # Microsoft Entra erlaubt Security Defaults und Conditional Access nicht gleichzeitig -
+    # ist Security Defaults aktiv, schlaegt jeder Versuch, eine CA-Policy anzulegen, mit
+    # einem Konfliktfehler fehl. Diese Pruefung faengt das vorher ab, statt erst mitten in
+    # 05-configure-ca.ps1 mit einem kryptischen az-rest-Fehler abzubrechen.
+    #
+    # Bewusst KEINE automatische Deaktivierung durchs Skript: das entfernt den Basisschutz
+    # fuer ALLE User im Tenant, nicht nur die Lab-Testuser - das soll ein Mensch bewusst im
+    # Entra Admin Center entscheiden. Das Skript prueft hier nur wiederholt nach, bis es
+    # manuell deaktiviert wurde, und macht erst dann weiter.
+    while ($true) {
+        $policyJson = az rest --method get --uri "https://graph.microsoft.com/v1.0/policies/identitySecurityDefaultsEnforcementPolicy" -o json 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Status "[6/6] Security-Defaults-Status konnte nicht gelesen werden (fehlende Graph-Berechtigung 'Policy.Read.All'?). Pruefung wird uebersprungen - CA-Policy-Erstellung schlaegt gleich ggf. mit Konfliktfehler fehl, falls Security Defaults doch aktiv sind." Yellow
+            return
+        }
+
+        $policy = $policyJson | ConvertFrom-Json
+        if (-not $policy.isEnabled) {
+            return
+        }
+
+        Write-Host ""
+        Write-Host "[6/6] Achtung: Security Defaults sind in diesem Tenant AKTIV." -ForegroundColor Yellow
+        Write-Host "        Microsoft Entra erlaubt Security Defaults und Conditional Access NICHT gleichzeitig -" -ForegroundColor Yellow
+        Write-Host "        die CA-Policy-Erstellung wuerde gleich mit einem Konfliktfehler abbrechen." -ForegroundColor Yellow
+        Write-Host "        Bitte manuell deaktivieren: Entra Admin Center -> Microsoft Entra ID -> Uebersicht/Eigenschaften ->" -ForegroundColor Yellow
+        Write-Host "        'Security defaults verwalten' -> Aus. (Kein automatisches Deaktivieren durchs Skript, weil das den" -ForegroundColor Yellow
+        Write-Host "        Basisschutz fuer ALLE User im Tenant entfernt, nicht nur die Lab-Testuser.)" -ForegroundColor Yellow
+        Write-Host ""
+        $sdAnswer = Read-Host "Enter druecken, um erneut zu pruefen sobald deaktiviert - oder 'n' zum Abbrechen"
+        if ($sdAnswer -match '^[nN]$') {
+            throw "[6/6] Abbruch durch Benutzer - Security Defaults blockieren die CA-Policy-Erstellung."
+        }
+    }
+}
+
 Step-Start "[6/6] Conditional Access Policies konfigurieren ..."
 if ($SkipConditionalAccess) {
     Write-Host "[6/6] Conditional Access wird wegen -SkipConditionalAccess uebersprungen." -ForegroundColor Yellow
 }
 else {
-    & "$PSScriptRoot/scripts/05-configure-ca.ps1" `
-        -TenantId $TenantId `
-        -CustomerName $customerName `
-        -DomainName $domainName `
-        -MfaForAll $params.parameters.mfaForAll.value `
-        -AdminSessionHours $params.parameters.adminSessionHours.value `
-        -UserSessionHours $params.parameters.userSessionHours.value
-    Step-Done "[6/6] ✓ CA Policies aktiv"
+    # Die Graph-Aufrufe in 05-configure-ca.ps1 laufen gegen den Tenant der AKTUELLEN
+    # az-Session, nicht gegen einen uebergebenen Parameter. Bei entkoppeltem Sync
+    # (Entra Connect synct in einen anderen Tenant als den ARM-Tenant) muss die Session
+    # deshalb hier erst in den echten Sync-Ziel-Tenant gewechselt werden.
+    $currentTenantId = (az account show --query tenantId -o tsv 2>$null)
+    if ($entraTenantId -ne $currentTenantId) {
+        Write-Host ""
+        Write-Host "[6/6] Aktuelle az-Session steckt im Tenant '$currentTenantId', Entra Connect synct aber in '$entraTenantId'." -ForegroundColor Yellow
+        Write-Host "        Login-Wechsel in den richtigen Tenant wird jetzt angestossen ..." -ForegroundColor Yellow
+        az login --tenant $entraTenantId --allow-no-subscriptions | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "[6/6] 'az login --tenant $entraTenantId' fehlgeschlagen. CA Policies wuerden sonst im falschen Tenant angelegt - Abbruch."
+        }
+    }
+
+    Test-NoSecurityDefaultsConflict
+
+    Write-Host ""
+    Write-Host "[6/6] Conditional Access legt Policies im Tenant '$entraTenantId' an (MFA fuer alle: $($params.parameters.mfaForAll.value))." -ForegroundColor Yellow
+    $caConfirm = Read-Host "Conditional Access jetzt konfigurieren? (y = ja, sonst uebersprungen)"
+    if ($caConfirm -match '^[yY]$') {
+        & "$PSScriptRoot/scripts/05-configure-ca.ps1" `
+            -TenantId $entraTenantId `
+            -CustomerName $customerName `
+            -DomainName $domainName `
+            -MfaForAll $params.parameters.mfaForAll.value `
+            -AdminSessionHours $params.parameters.adminSessionHours.value `
+            -UserSessionHours $params.parameters.userSessionHours.value
+        Step-Done "[6/6] ✓ CA Policies aktiv"
+    }
+    else {
+        Write-Host "[6/6] Conditional Access vom Benutzer nicht bestaetigt – wird uebersprungen." -ForegroundColor Yellow
+    }
 }
 
 Write-Host ""
@@ -1170,8 +1390,7 @@ Write-Host "║   ✓ Deployment abgeschlossen!            ║" -ForegroundColor
 Write-Host "╚══════════════════════════════════════════╝" -ForegroundColor Green
 Write-Host ""
 Write-Host "Resource Group: $resourceGroupName"
-Write-Host "DC:             $dcVmName  (10.100.0.10)"
-Write-Host "Client:         $clientVmName  (10.100.0.20)"
-Write-Host "KeyVault:       $keyVaultName"
+Write-Host "DC:             $dcVmName  ($dcPrivateIp)"
+Write-Host "Client:         $clientVmName  ($clientPrivateIp)"
 Write-Host "Zugriff:        portal.azure.com → $resourceGroupName → VM → Connect → JIT"
 Write-Host ""

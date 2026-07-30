@@ -1,12 +1,38 @@
 #Requires -RunAsAdministrator
 param(
     [Parameter(Mandatory)] [string] $DomainName,
-    [Parameter(Mandatory)] [string] $UsersJson
+    [Parameter(Mandatory)] [string] $UsersJson,
+    [string] $UpnSuffix,
+    [string] $AdminUserName
 )
 
 $ErrorActionPreference = 'Stop'
 
 Import-Module ActiveDirectory
+
+if (-not $UpnSuffix) { $UpnSuffix = $DomainName }
+
+# Alternate UPN-Suffix am Forest registrieren, falls dieser vom internen AD-DNS-Namen
+# abweicht (z.B. echte, verifizierte Cloud-Domain statt der lokalen .local-Domain).
+# Idempotent: Set-ADForest -UPNSuffixes ADD ignoriert bereits vorhandene Eintraege nicht,
+# deshalb vorher pruefen.
+if ($UpnSuffix -ne $DomainName) {
+    $forest = Get-ADForest
+    if ($forest.UPNSuffixes -notcontains $UpnSuffix) {
+        Set-ADForest -Identity $forest.Name -UPNSuffixes @{Add = $UpnSuffix}
+    }
+}
+
+# Der Domain-Admin-Account (entstanden aus adminUsername beim Forest-Aufbau) bekommt beim
+# Promoten einen UPN mit dem internen AD-DNS-Namen. Auf den echten UpnSuffix nachziehen,
+# damit er beim Entra-Connect-Sync denselben, verifizierten Login-Namen bekommt wie die
+# Testuser, statt auf die Tenant-Standarddomain (onmicrosoft.com) zu fallen.
+if ($AdminUserName -and $UpnSuffix -ne $DomainName) {
+    $adminAccount = Get-ADUser -Filter "SamAccountName -eq '$AdminUserName'" -ErrorAction SilentlyContinue
+    if ($adminAccount) {
+        Set-ADUser -Identity $adminAccount -UserPrincipalName "$AdminUserName@$UpnSuffix"
+    }
+}
 
 $users = $UsersJson | ConvertFrom-Json
 $domainDn = (Get-ADDomain).DistinguishedName
@@ -31,7 +57,7 @@ foreach ($user in $users) {
         Set-ADUser -Identity $existing `
             -GivenName $user.FirstName `
             -Surname $user.LastName `
-            -UserPrincipalName "$samAccountName@$DomainName" `
+            -UserPrincipalName "$samAccountName@$UpnSuffix" `
             -ChangePasswordAtLogon $false
         Enable-ADAccount -Identity $existing
         if ($existing.DistinguishedName -notlike "*,$labUsersOu") {
@@ -44,7 +70,7 @@ foreach ($user in $users) {
             -GivenName $user.FirstName `
             -Surname $user.LastName `
             -SamAccountName $samAccountName `
-            -UserPrincipalName "$samAccountName@$DomainName" `
+            -UserPrincipalName "$samAccountName@$UpnSuffix" `
             -Path $labUsersOu `
             -AccountPassword $securePassword `
             -Enabled $true `
@@ -55,7 +81,7 @@ foreach ($user in $users) {
 
     $results += [PSCustomObject]@{
         SamAccountName    = $samAccountName
-        UserPrincipalName = "$samAccountName@$DomainName"
+        UserPrincipalName = "$samAccountName@$UpnSuffix"
         Action            = $action
     }
 }

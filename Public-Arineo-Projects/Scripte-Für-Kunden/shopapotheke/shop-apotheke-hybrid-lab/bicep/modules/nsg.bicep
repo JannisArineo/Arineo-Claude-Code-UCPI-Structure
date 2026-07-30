@@ -1,7 +1,8 @@
 param location string
 param customerName string
+param nsgNameOverride string = ''
 
-var nsgName = 'nsg-${customerName}-lab'
+var nsgName = empty(nsgNameOverride) ? 'nsg-${customerName}-lab' : nsgNameOverride
 
 resource nsg 'Microsoft.Network/networkSecurityGroups@2023-09-01' = {
   name: nsgName
