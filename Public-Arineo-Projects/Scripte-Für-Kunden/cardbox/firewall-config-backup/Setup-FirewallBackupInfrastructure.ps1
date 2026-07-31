@@ -141,16 +141,15 @@ Write-Info "  Container:         $containerName"
 
 Write-Section "4. E-MAIL BENACHRICHTIGUNG"
 
-$notifyEmail = (Read-Host "  Benachrichtigungs-E-Mail [UCPI@arineo.com]").Trim()
+$notifyEmail = (Read-Host "  Empfaenger-E-Mail bei Arineo [UCPI@arineo.com]").Trim()
 if (-not $notifyEmail) { $notifyEmail = "UCPI@arineo.com" }
 
 Write-Host ""
-Write-Host "  SendGrid API Key wird fuer E-Mail Versand benoetigt." -ForegroundColor Yellow
-Write-Host "  Kostenloses Konto: https://signup.sendgrid.com" -ForegroundColor DarkGray
-Write-Host "  (Leer lassen = E-Mail deaktiviert, nur Automation-Log)" -ForegroundColor DarkGray
+Write-Host "  Absender-Mailbox im Kunden-Tenant (z.B. it-backup@kunde.de)." -ForegroundColor Yellow
+Write-Host "  Shared Mailbox reicht aus (kein Lizenzaufwand)." -ForegroundColor DarkGray
+Write-Host "  (Leer lassen = E-Mail-Benachrichtigung deaktiviert)" -ForegroundColor DarkGray
 Write-Host ""
-$sendGridKeySecure = Read-Host "  SendGrid API Key (oder leer lassen)" -AsSecureString
-$sendGridKey = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sendGridKeySecure))
+$senderEmail = (Read-Host "  Absender-E-Mail-Adresse").Trim()
 
 # ======================================================================
 # 5. RESOURCE GROUP BACKUP ANLEGEN
@@ -293,6 +292,57 @@ if ($firewall.FirewallPolicy) {
 }
 
 # ======================================================================
+# 8b. GRAPH API - MAIL.SEND BERECHTIGUNG
+# ======================================================================
+
+Write-Section "8b. GRAPH API - MAIL.SEND BERECHTIGUNG"
+
+if ($senderEmail -ne "") {
+    Write-Host "  Weise Managed Identity Mail.Send Berechtigung zu..." -ForegroundColor DarkCyan
+    try {
+        $tokenObj   = Get-AzAccessToken -ResourceUrl "https://graph.microsoft.com" -ErrorAction Stop
+        $graphToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($tokenObj.Token))
+        $gHeaders   = @{ Authorization = "Bearer $graphToken"; "Content-Type" = "application/json" }
+
+        # Microsoft Graph Service Principal (feste App-ID)
+        $graphSPResult = Invoke-RestMethod -Uri "https://graph.microsoft.com/v1.0/servicePrincipals?`$filter=appId eq '00000003-0000-0000-c000-000000000000'&`$select=id,appRoles" -Headers $gHeaders -ErrorAction Stop
+        $graphSPId    = $graphSPResult.value[0].id
+        $mailSendRole = $graphSPResult.value[0].appRoles | Where-Object { $_.value -eq "Mail.Send" }
+
+        # Pruefen ob bereits zugewiesen
+        $existingAssign  = Invoke-RestMethod -Uri "https://graph.microsoft.com/v1.0/servicePrincipals/$miObjectId/appRoleAssignments" -Headers $gHeaders -ErrorAction Stop
+        $alreadyAssigned = $existingAssign.value | Where-Object { $_.appRoleId -eq $mailSendRole.id -and $_.resourceId -eq $graphSPId }
+
+        if (-not $alreadyAssigned) {
+            $assignBody = @{
+                principalId = $miObjectId
+                resourceId  = $graphSPId
+                appRoleId   = $mailSendRole.id
+            } | ConvertTo-Json
+            Invoke-RestMethod -Uri "https://graph.microsoft.com/v1.0/servicePrincipals/$miObjectId/appRoleAssignments" -Method Post -Headers $gHeaders -Body $assignBody | Out-Null
+            Write-Ok "Mail.Send zugewiesen" "Managed Identity kann ueber Exchange Online senden"
+        } else {
+            Write-Ok "Mail.Send bereits vorhanden"
+        }
+
+        # ApplicationAccessPolicy: Managed Identity auf Absender-Mailbox beschraenken
+        Write-Host ""
+        Write-Host "  Hinweis: Mail.Send erlaubt Senden als jede Mailbox im Tenant." -ForegroundColor Yellow
+        Write-Host "  Empfehlung: ApplicationAccessPolicy in Exchange Online setzen." -ForegroundColor Yellow
+        Write-Host "  Befehl (Exchange Online Admin Shell):" -ForegroundColor DarkGray
+        Write-Host "    New-ApplicationAccessPolicy -AppId <MI-AppId> -PolicyScopeGroupId $senderEmail -AccessRight RestrictAccess -Description 'FW-Backup'" -ForegroundColor DarkGray
+        Write-Host "  Die AppId der Managed Identity findet sich unter:" -ForegroundColor DarkGray
+        Write-Host "  Azure AD -> Enterprise Applications -> $aaName" -ForegroundColor DarkGray
+
+    } catch {
+        Write-Warn "Mail.Send konnte nicht automatisch gesetzt werden: $($_.Exception.Message)"
+        Write-Info "Manuell: Azure Portal -> Azure AD -> Enterprise Applications -> $aaName -> Permissions -> Add Permission"
+    }
+} else {
+    Write-Info "Kein Absender konfiguriert - Mail.Send wird nicht gesetzt."
+}
+
+# ======================================================================
 # 9. AZ-MODULE IM AUTOMATION ACCOUNT IMPORTIEREN
 # ======================================================================
 
@@ -373,8 +423,8 @@ Set-AutomationVar "FW-Backup-StorageAccount"       $saName
 Set-AutomationVar "FW-Backup-StorageRG"            $rgBackupName
 Set-AutomationVar "FW-Backup-ContainerName"        $containerName
 Set-AutomationVar "FW-Backup-NotificationEmail"    $notifyEmail
-if ($sendGridKey -ne "") {
-    Set-AutomationVar "FW-Backup-SendGridKey" $sendGridKey -Encrypted $true
+if ($senderEmail -ne "") {
+    Set-AutomationVar "FW-Backup-SenderEmail" $senderEmail
 }
 
 # ======================================================================
@@ -451,7 +501,8 @@ Write-Host "  Container:         $containerName" -ForegroundColor White
 Write-Host "  Automation:        $aaName" -ForegroundColor White
 Write-Host "  Runbook:           $runbookName" -ForegroundColor White
 Write-Host "  Zeitplan:          Monatlich am 1. um 02:00 UTC" -ForegroundColor White
-Write-Host "  Benachrichtigung:  $notifyEmail" -ForegroundColor White
+Write-Host "  E-Mail Absender:   $(if ($senderEmail) { $senderEmail } else { '(deaktiviert)' })" -ForegroundColor White
+Write-Host "  E-Mail Empfaenger: $notifyEmail" -ForegroundColor White
 Write-Host ""
 Write-Host ("=" * 70) -ForegroundColor Cyan
 Write-Host ""

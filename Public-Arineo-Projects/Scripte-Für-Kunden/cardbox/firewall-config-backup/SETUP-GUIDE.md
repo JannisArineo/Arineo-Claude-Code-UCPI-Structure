@@ -2,7 +2,7 @@
 
 ## What this project does
 
-Automated monthly backup of Azure Firewall configurations as ARM templates to Azure Blob Storage. Runs via Azure Automation Runbook with a System-assigned Managed Identity (no stored credentials). Optional email notification via SendGrid.
+Automated monthly backup of Azure Firewall configurations as ARM templates to Azure Blob Storage. Runs via Azure Automation Runbook with a System-assigned Managed Identity (no stored credentials). Email notification on success and failure via the customer's Exchange Online — no external email service needed.
 
 ---
 
@@ -74,16 +74,24 @@ Check the **Output** tab. Expected log entries:
 Verbinde mit Managed Identity...
 Managed Identity OK
 Lese Automation Variables...
+Firewall aus Variable: <name> / <rg>
+Subscription gesetzt: <id>
 Lade Firewall <name>...
-Exportiere ARM-Template...
+Firewall geladen: Succeeded
+Exportiere ARM-Template nach: ...
 Export erfolgreich: X KB
 SHA-256: <hash>
+Metadaten erstellt
 Baue Storage Context mit Managed Identity auf...
-Storage Context erstellt (Managed Identity)
+Lade JSON hoch: ...
 JSON Upload OK
+Lade Metadaten hoch: ...
 Meta Upload OK
+E-Mail gesendet an UCPI@arineo.com
 === BACKUP ABGESCHLOSSEN ===
 ```
+
+On failure, the log ends with `[ERROR]` lines and an email is still sent to `FW-Backup-NotificationEmail` with subject `[FEHLER] Firewall Backup - ...`.
 
 ---
 
@@ -97,8 +105,8 @@ Meta Upload OK
 | `FW-Backup-StorageAccount` | No | Storage Account name |
 | `FW-Backup-StorageRG` | No | Resource Group of the Storage Account |
 | `FW-Backup-ContainerName` | No | Blob container name |
-| `FW-Backup-NotificationEmail` | No | Email for backup notifications |
-| `FW-Backup-SendGridKey` | **Yes** | SendGrid API Key (optional) |
+| `FW-Backup-SenderEmail` | No | Sender mailbox in the customer tenant (e.g. `it-backup@kunde.de`) |
+| `FW-Backup-NotificationEmail` | No | Recipient email at Arineo (e.g. `UCPI@arineo.com`) |
 
 To update a variable: Azure Portal → Automation Account → Variables → click variable → Edit value.
 
@@ -125,6 +133,40 @@ The Managed Identity uses **least privilege**:
 - `Storage Blob Data Contributor` on the container (not account level) → allows blob upload via OAuth token; does NOT require `Microsoft.Storage/storageAccounts/read`
 
 > **Important**: The Runbook uses `New-AzStorageContext -UseConnectedAccount` (OAuth/Managed Identity) to connect to storage — NOT `Get-AzStorageAccount`. This is intentional: `Get-AzStorageAccount` requires `storageAccounts/read` at account scope, which would be over-privileged.
+
+---
+
+## Email notifications (Exchange Online via Graph API)
+
+Email is sent from a mailbox in the **customer's tenant** to `UCPI@arineo.com` via Microsoft Graph API. No external email service is needed.
+
+### How it works
+
+The Runbook uses the existing Managed Identity to acquire a Graph API token at runtime and calls `POST /users/{senderEmail}/sendMail` against the customer's Exchange Online.
+
+- Success: subject `[OK] Firewall Backup - <name> - <timestamp>`
+- Failure: subject `[FEHLER] Firewall Backup - <name> - <timestamp>` — sent even when backup fails
+
+### Prerequisites per customer
+
+1. **Sender mailbox** exists in the customer tenant (a Shared Mailbox is sufficient — no license needed)
+2. **Mail.Send permission** granted to the Managed Identity — the Setup script does this automatically
+3. *(Recommended)* **ApplicationAccessPolicy** to restrict the Managed Identity to the sender mailbox only:
+   ```powershell
+   # Run in Exchange Online Admin PowerShell of the customer tenant
+   # Get the Managed Identity App ID from: Azure AD -> Enterprise Applications -> <AutomationAccountName>
+   New-ApplicationAccessPolicy `
+       -AppId        "<MI-AppId>" `
+       -PolicyScopeGroupId "<senderEmail>" `
+       -AccessRight  RestrictAccess `
+       -Description  "FW-Backup: restrict to sender mailbox"
+   ```
+   Without this policy, the Managed Identity can technically send as any mailbox in the tenant.
+
+### If email stays disabled
+
+Leave the sender address empty during setup. The Runbook logs all results to the Azure Automation Job output — visible under:
+> Azure Portal → Automation Accounts → `<NAME>` → Jobs → select job → Output
 
 ---
 
