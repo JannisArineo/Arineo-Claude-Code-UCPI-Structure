@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "customerName": {
+      "value": "REPLACE_ME"
+    },
+    "domainName": {
+      "value": "REPLACE_ME.local"
+    },
+    "domainNetbios": {
+      "value": "REPLACE_ME"
+    },
+    "location": {
+      "value": "westeurope"
+    },
+    "vmSizeDc": {
+      "value": "Standard_B2ms"
+    },
+    "vmSizeClient": {
+      "value": "Standard_B2ms"
+    },
+    "adminUsername": {
+      "value": "labadmin"
+    },
+    "testUserCount": {
+      "value": 10
+    },
+    "mfaForAll": {
+      "value": true
+    },
+    "adminSessionHours": {
+      "value": 4
+    },
+    "userSessionHours": {
+      "value": 8
+    }
+  }
+}

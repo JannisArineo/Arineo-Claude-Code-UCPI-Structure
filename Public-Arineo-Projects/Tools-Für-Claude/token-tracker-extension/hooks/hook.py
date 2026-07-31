@@ -63,6 +63,7 @@ def main():
         'cache_create': cache_create,
         'source': source,
         'project': project,
+        'engine': 'claude',
     }
 
     os.makedirs(TRACKER_DIR, exist_ok=True)

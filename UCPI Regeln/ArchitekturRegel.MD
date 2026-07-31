@@ -30,22 +30,20 @@ Each UCPI employee pulls the required folder structure from the public Arineo re
 - Treat the `Rules` folder as the canonical source for UCPI rules outside of bot-specific instructions.
 
 ### Repository Target Mapping
-The folder location determines where a project may be published:
+The folder location determines where a project lives:
 
-- Projects in `Public-Arineo-Projects` may only be pushed or published to the public Arineo GitHub organization:
-  `https://github.com/orgs/arineo-gmbh`
+- Projects in `Public-Arineo-Projects` are part of the architecture repository itself (`https://github.com/orgs/arineo-gmbh` base repo). No separate repository or remote is created for them — every employee gets them by pulling this one repository. See `RepositoryRegel.MD` for the full rule.
 
-- Projects in `Privat` may only be pushed or published to the user’s own private or personal GitHub repositories under their personal GitHub account.
+- Projects in `Privat` may only be pushed or published to the user's own private or personal GitHub repositories under their personal GitHub account, and must never be committed into the architecture repository. Only the empty `Privat/` folder placeholder is part of the architecture repository.
 
 ### Separation Rule
-- Never push a project from `Public-Arineo-Projects` to a personal GitHub repository unless explicitly instructed.
-- Never push a project from `Privat` to the Arineo GitHub organization unless explicitly instructed.
+- Never push a project from `Privat` to the Arineo GitHub organization or commit its contents into the architecture repository, unless explicitly instructed.
 - Never mix company/public-work projects with personal/private repository targets.
 
 ### Decision Rule
 Before any repository, sync, remote, or publication-related action:
-1. Identify the project’s top-level folder.
-2. Map the project to the correct repository target.
+1. Identify the project's top-level folder.
+2. Map the project to the correct repository target (`Public-Arineo-Projects` → architecture repo, `Privat` → personal GitHub only).
 3. Preserve the intended separation strictly.
 
 If folder location and requested target conflict, pause and require explicit confirmation before proceeding.
@@ -71,7 +69,7 @@ If there is overlap between files:
 
 ### UCPI Base Repository Push Rule
 
-The UCPI base repository (this repo) serves as the shared template that all UCPI employees pull to set up their workspace.
+The UCPI base repository (this repo) is not just a template — it is the shared home for every `Public-Arineo-Projects/` project. Every UCPI employee pulls this one repository and, by doing so, gets access to all public/work projects.
 
 **What belongs in the base repo (push allowed):**
 - `CLAUDE.md`
@@ -79,17 +77,24 @@ The UCPI base repository (this repo) serves as the shared template that all UCPI
 - `PROJECT_SUMMARY.md`
 - `UCPI Regeln/` (all rules and policies)
 - `Privat/.gitkeep` (empty placeholder only)
-- `Public-Arineo-Projects/example-project/` (template project only)
+- All real projects inside `Public-Arineo-Projects/` (client/work projects, tools, scripts — not just the example template)
 
 **What must NOT be pushed to the base repo:**
-- Any actual client or work projects inside `Public-Arineo-Projects/`
-- Any personal projects from `Privat/`
-- Any project-specific files unrelated to structure, rules, or templates
+- Any personal projects or their contents from `Privat/` (only the empty placeholder is allowed)
+- Secrets, credentials, `.env*` values, or client data (still governed by the Security and Operational Rules in `CLAUDE.md`)
 
 **Rule:**
-Before pushing this repository to the Arineo GitHub organization (`https://github.com/orgs/arineo-gmbh`), verify that `Public-Arineo-Projects/` contains only `example-project/` and nothing else.
+`Public-Arineo-Projects/` projects are committed and pushed directly as part of this repository — no separate repo or remote per project. `Privat/` content must never be committed here, regardless of project.
 
-If actual projects are present in `Public-Arineo-Projects/`, they must be pushed separately to their own repositories — never as part of the base repo.
+This keeps the base repo the single source every employee needs for public/work projects, while keeping personal work strictly out of it.
 
-This keeps the base repo clean, reusable, and free of client data for all UCPI employees.
+---
+
+### Scripting Language Rule
+
+New automation scripts must be written in Bash, not PowerShell.
+
+- Applies to new scripts going forward (e.g. the `scripts/new-projects-script/` wizard and its templates).
+- Existing PowerShell scripts in already-shipped projects are not required to be rewritten.
+- Where Windows-only tooling makes PowerShell unavoidable (e.g. a client's Windows Server/AD automation), it is allowed as an explicit exception — default to Bash otherwise.
 

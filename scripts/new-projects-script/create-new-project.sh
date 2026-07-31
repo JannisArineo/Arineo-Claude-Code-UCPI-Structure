@@ -87,7 +87,7 @@ declare -A REGIONS=(
 declare -A TEMPLATES=(
   [blank]="Leer (nur README, .gitignore, CLAUDE.md)"
   [azure-function]="Azure Function (Node.js v4)"
-  [powershell-script]="PowerShell Script"
+  [powershell-script]="PowerShell Script (nur Ausnahme, siehe Scripting-Regel – Standard ist Bash)"
   [vscode-extension]="VS Code Extension (TypeScript)"
   [node-api]="Node.js REST API (Express + TypeScript)"
 )
@@ -264,50 +264,44 @@ done < <(find "${TEMPLATES_DIR}/${TEMPLATE_CHOICE}" -type f -print0)
 
 ok "Projektstruktur aus Template '${TEMPLATE_CHOICE}' erstellt: ${PROJECT_DIR}"
 
-# ── Git initialisieren ────────────────────────────────────────────────────────
-cd "${PROJECT_DIR}"
-git init -b main
-git add .
-git commit -m "init: ${PROJECT_NAME} – ${GITHUB_DESCRIPTION}"
-ok "Git Repository initialisiert (branch: main)"
-
-# ── GitHub Repo anlegen ───────────────────────────────────────────────────────
-if command -v gh &>/dev/null; then
+if [[ "$PROJECT_VISIBILITY" == "public" ]]; then
+  # ── Public-Projekte: Teil des Architektur-Repos, kein eigenes Repo ────────────
+  cd "${REPO_ROOT}"
+  git add "${PROJECT_DIR}"
+  git commit -m "feat: ${PROJECT_NAME} – ${GITHUB_DESCRIPTION}"
+  ok "Ins Architektur-Repo committet (kein eigenes Repo/Remote nötig)"
   echo ""
-  ask "GitHub Repository jetzt anlegen und pushen? (j/n)"
-  read -rp "  Auswahl: " CREATE_GITHUB
+  echo "  Push mit: git push"
+else
+  # ── Privat-Projekte: eigenes Repo, eigener Remote ────────────────────────────
+  cd "${PROJECT_DIR}"
+  git init -b main
+  git add .
+  git commit -m "init: ${PROJECT_NAME} – ${GITHUB_DESCRIPTION}"
+  ok "Git Repository initialisiert (branch: main)"
 
-  if [[ "${CREATE_GITHUB,,}" == "j" ]]; then
-    if [[ "$PROJECT_VISIBILITY" == "public" ]]; then
-      gh repo create "${ARINEO_ORG}/${PROJECT_NAME}" \
-        --public \
-        --description "${GITHUB_DESCRIPTION}" \
-        --push --source . --remote origin
-    else
+  if command -v gh &>/dev/null; then
+    echo ""
+    ask "GitHub Repository jetzt anlegen und pushen? (j/n)"
+    read -rp "  Auswahl: " CREATE_GITHUB
+
+    if [[ "${CREATE_GITHUB,,}" == "j" ]]; then
       gh repo create "${PROJECT_NAME}" \
         --private \
         --description "${GITHUB_DESCRIPTION}" \
         --push --source . --remote origin
+      ok "GitHub Repository angelegt und gepusht"
     fi
-    ok "GitHub Repository angelegt und gepusht"
-  fi
-else
-  warn "gh CLI nicht gefunden – GitHub Repo manuell anlegen."
-  echo ""
-  echo "  Manuelle Schritte:"
-  if [[ "$PROJECT_VISIBILITY" == "public" ]]; then
-    echo "    1. github.com/organizations/${ARINEO_ORG}/repositories/new"
   else
+    warn "gh CLI nicht gefunden – GitHub Repo manuell anlegen."
+    echo ""
+    echo "  Manuelle Schritte:"
     echo "    1. github.com/new"
-  fi
-  echo "    2. Name: ${PROJECT_NAME} | Beschreibung: ${GITHUB_DESCRIPTION}"
-  echo "    3. cd \"${PROJECT_DIR}\""
-  if [[ "$PROJECT_VISIBILITY" == "public" ]]; then
-    echo "       git remote add origin https://github.com/${ARINEO_ORG}/${PROJECT_NAME}.git"
-  else
+    echo "    2. Name: ${PROJECT_NAME} | Beschreibung: ${GITHUB_DESCRIPTION}"
+    echo "    3. cd \"${PROJECT_DIR}\""
     echo "       git remote add origin https://github.com/<USERNAME>/${PROJECT_NAME}.git"
+    echo "       git push -u origin main"
   fi
-  echo "       git push -u origin main"
 fi
 
 # ── Fertig ────────────────────────────────────────────────────────────────────
