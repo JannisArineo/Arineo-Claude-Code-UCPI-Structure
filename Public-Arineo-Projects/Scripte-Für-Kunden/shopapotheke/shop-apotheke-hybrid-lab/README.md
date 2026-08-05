@@ -36,7 +36,7 @@ Wenn ein Kunde/Benutzer sagt "Ich will das Hybrid Lab starten" (oder aehnlich), 
 1. Pflichtfragen stellen: Kunde/Lab-Name, lokale AD-Domain, Tenant, Subscription, voller Hybrid-Modus oder `-SkipEntraConnect`, Anzahl Testuser, MFA/CA-Defaults behalten, Landing-Zone oder isoliertes Netz, Entra-Sync-Zieltenant, UPN-Suffix, VM-Downsizing nach Setup. Details siehe [AI-Startablauf fuer Kunden](#ai-startablauf-fuer-kunden).
 2. Parameterdatei aus den Antworten unter `bicep/parameters/generated/<date>-<customerName>.json` erstellen oder eine vorhandene passende Datei bestaetigen. Zusammenfassung (Kunde, Domain, Tenant, Subscription, Modus, Resource Group) vor dem Start zeigen.
 3. Azure-Login starten: `az login --use-device-code --tenant "<tenant-id>"`, danach `az account set --subscription "<subscription-id>"` und Account pruefen.
-4. Immer beide Startwege anbieten (Assistent fuehrt `deploy.ps1` aus und ueberwacht, oder Benutzer startet selbst im Terminal). Aufruf siehe [Deployment starten](#deployment-starten).
+4. Der Benutzer fuehrt `deploy.ps1` immer selbst im Terminal aus. Der Assistent bereitet die Parameterdatei und den fertigen Befehl vor, fuehrt das Skript selbst aber nicht aus. Aufruf siehe [Deployment starten](#deployment-starten).
 
 Waehrend des Laufs: Fehler und Checkpoints beobachten, keine Passwoerter im Chat abfragen (nur das Script fragt per SecureString), keine Loeschaktion ohne explizite Bestaetigung.
 
@@ -171,22 +171,18 @@ az account show --query "{TenantId:tenantId, SubscriptionName:name, Subscription
 
 Wenn der Benutzer lieber selbst arbeitet, gibt der Assistent stattdessen genau diese Login-Befehle aus.
 
-### 4. Immer zwei Startwege anbieten
+### 4. Skript wird vom Benutzer selbst ausgefuehrt
 
-Der Assistent muss immer beide Optionen anbieten.
-
-Option A: Assistent startet und ueberwacht das Script:
-
-```text
-Ich kann die Azure-Anmeldung starten und danach deploy.ps1 fuer dich ausfuehren.
-Ich passe auf Fehler und Checkpoints auf.
-```
-
-Option B: Benutzer fuehrt selbst aus:
+Der Assistent fuehrt `deploy.ps1` (und die Teardown-Skripte) nicht selbst aus. Er
+bereitet die Parameterdatei vor und gibt den fertigen, copy-paste-baren Befehl aus:
 
 ```text
-Du kannst das Script auch selbst im Terminal starten. Dann siehst du alle Ausgaben live.
+Ich habe die Parameterdatei fuer dich vorbereitet. Fuehre bitte folgenden Befehl selbst
+in deinem Terminal aus, dann siehst du alle Ausgaben live:
 ```
+
+Waehrend des Laufs kann der Benutzer Ausgaben/Fehler in den Chat kopieren, damit der
+Assistent sie einordnet - der Assistent startet dabei aber selbst kein Skript.
 
 Vollstaendiger Hybrid-Lauf:
 
@@ -209,14 +205,14 @@ pwsh ./deploy.ps1 \
 
 ### 5. Waehrend des Laufs
 
-Der Assistent:
+Der Assistent fuehrt `deploy.ps1` nicht selbst aus - der Benutzer laesst es in seinem
+eigenen Terminal laufen und kopiert bei Bedarf Ausgaben in den Chat. Der Assistent:
 
-- beobachtet Fehler und Checkpoints,
+- ordnet vom Benutzer gemeldete Fehler und Checkpoints ein,
 - erklaert die erste echte Fehlermeldung,
-- startet keine Loeschung ohne explizite Bestaetigung,
+- fuehrt keine Loeschung selbst aus, sondern bereitet nur den Befehl fuer den Benutzer vor,
 - weist bei Entra Connect auf benoetigte Rollen hin,
-- empfiehlt `-SkipEntraConnect`, wenn Entra-Rechte fehlen,
-- laesst den Benutzer bei langen Azure-Schritten nicht ohne Status stehen.
+- empfiehlt `-SkipEntraConnect`, wenn Entra-Rechte fehlen.
 
 ## Aktueller Beispiel-Kontext
 
@@ -536,6 +532,11 @@ az resource list -g "rg-hybrid-lab-<customerName>" -o table
 ```
 
 ## Teardown
+
+Diese Teardown-Skripte fuehrt der Benutzer immer selbst im eigenen Terminal aus. Der
+Assistent fuehrt sie nicht selbst aus - er bereitet nur den passenden Befehl mit den
+richtigen Werten (`CustomerName`, `SubscriptionId`, ggf. Tenant) vor und laesst sich vom
+Kundennamen explizit bestaetigen, bevor er den Befehl ausgibt.
 
 Zwei getrennte Scripts, weil ARM-Tenant (Azure-Ressourcen) und Entra-Sync-Tenant
 unterschiedlich sein koennen (siehe `entraTenantId`):
