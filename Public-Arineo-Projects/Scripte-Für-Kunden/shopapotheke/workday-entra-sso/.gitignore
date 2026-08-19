@@ -1,0 +1,5 @@
+params/generated/
+*.pfx
+*.cer
+*.pem
+secrets/
