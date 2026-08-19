@@ -20,7 +20,7 @@ Windows-11-Client), eine funktionierende AD-Domaene mit Testusern, und optional
 Cloud-Identitaeten samt Login-Regeln (Conditional Access, MFA).
 
 ## Schritt 1: Chat mit dem AI-Assistenten starten
-
+ö
 Einfach schreiben, was du willst, z.B.:
 
 ```text
@@ -100,14 +100,12 @@ az login --use-device-code --tenant "<tenant-id>"
 Du bekommst einen Code angezeigt, gehst zu `microsoft.com/devicelogin`, gibst den Code
 ein und meldest dich mit deinem Azure-Account an. Danach ist die Session aktiv.
 
-## Schritt 5: Skript starten lassen
+## Schritt 5: Skript selbst starten
 
-Der Assistent bietet dir immer zwei Wege an:
-
-- **Option A**: Er startet und ueberwacht `deploy.ps1` selbst, meldet dir Fehler und
-  Fortschritt live im Chat.
-- **Option B**: Du startest das Skript selbst im Terminal (z.B. wenn du lieber alle
-  Ausgaben live in deinem eigenen Fenster sehen willst).
+Der Assistent fuehrt `deploy.ps1` nicht selbst aus. Er bereitet die Parameterdatei vor
+und gibt dir den fertigen, copy-paste-baren Befehl. Du startest ihn selbst in deinem
+Terminal und siehst alle Ausgaben live. Fehlermeldungen kannst du bei Bedarf in den Chat
+kopieren, damit der Assistent sie einordnet.
 
 ## Was waehrend des Laufs passiert
 
@@ -152,8 +150,11 @@ Ressourcen und Cloud-Identitaeten technisch getrennt sind):
 2. **Cloud-Identitaeten loeschen** (falls voller Modus genutzt wurde) - entfernt die
    Testuser/Gruppen/Login-Regeln wieder aus dem Ziel-Tenant.
 
-Der Assistent fragt dabei immer explizit nach Bestaetigung (Kundenname eintippen), bevor
-irgendetwas geloescht wird - das passiert nie automatisch im Hintergrund.
+Der Assistent fuehrt die Teardown-Skripte nicht selbst aus. Er bereitet nur den
+passenden Befehl vor und laesst sich den Kundennamen explizit bestaetigen, bevor er ihn
+ausgibt - du startest ihn dann selbst im Terminal. Das Skript selbst fragt beim Start
+zusaetzlich noch einmal nach exakter Eingabe des Kundennamens, bevor wirklich etwas
+geloescht wird.
 
 ## Haeufige Fragen
 
