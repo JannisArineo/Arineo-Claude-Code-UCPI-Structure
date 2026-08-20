@@ -32,7 +32,7 @@ Each UCPI employee pulls the required folder structure from the public Arineo re
 ### Repository Target Mapping
 The folder location determines where a project lives:
 
-- Projects in `Public-Arineo-Projects` are part of the architecture repository itself (`https://github.com/orgs/arineo-gmbh` base repo). No separate repository or remote is created for them — every employee gets them by pulling this one repository. See `RepositoryRegel.MD` for the full rule.
+- Projects in `Public-Arineo-Projects` are part of the architecture repository itself (`https://github.com/orgs/arineo-gmbh` base repo). No separate repository or remote is created for them — every employee gets them by pulling this one repository.
 
 - Projects in `Privat` may only be pushed or published to the user's own private or personal GitHub repositories under their personal GitHub account, and must never be committed into the architecture repository. Only the empty `Privat/` folder placeholder is part of the architecture repository.
 
@@ -74,10 +74,9 @@ The UCPI base repository (this repo) is not just a template — it is the shared
 **What belongs in the base repo (push allowed):**
 - `CLAUDE.md`
 - `README.md`
-- `PROJECT_SUMMARY.md`
 - `UCPI Regeln/` (all rules and policies)
 - `Privat/.gitkeep` (empty placeholder only)
-- All real projects inside `Public-Arineo-Projects/` (client/work projects, tools, scripts — not just the example template)
+- All real projects inside `Public-Arineo-Projects/` (client/work projects, tools, scripts — not just the example template); each project keeps its own `PROJECT_SUMMARY.md` inside its own folder, per `GedächnisRegel.MD` — there is no `PROJECT_SUMMARY.md` at the base repo root
 
 **What must NOT be pushed to the base repo:**
 - Any personal projects or their contents from `Privat/` (only the empty placeholder is allowed)

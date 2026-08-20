@@ -1,3 +1,8 @@
+---
+date: 2026-08-20
+tags: [setup, wsl, onboarding]
+---
+
 # WSL installieren (Windows Subsystem for Linux)
 
 WSL ermöglicht die Nutzung von Linux-Tools (Git, Node, Python, Claude Code) direkt unter Windows.
@@ -31,7 +36,7 @@ Nach dem Neustart erneut PowerShell als Administrator öffnen:
 wsl --install
 ```
 
-Dieser Befehl installiert WSL 2 und Ubuntu als Standard-Distribution.  
+Dieser Befehl installiert WSL 2 und Ubuntu als Standard-Distribution.
 Falls eine Admin-Genehmigung erforderlich ist: IT-Support kontaktieren.
 
 ---

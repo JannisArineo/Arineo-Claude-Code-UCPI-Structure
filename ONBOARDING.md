@@ -1,28 +1,28 @@
 # Arineo Claude Code – Onboarding
 
-Willkommen im Arineo Claude Code Workspace.  
-Diese Anleitung richtet deinen Rechner in ~5 Minuten komplett ein.
+Welcome to the Arineo Claude Code workspace.
+This guide sets up your machine completely in ~5 minutes.
 
 ---
 
-## Voraussetzungen
+## Prerequisites
 
-| Tool | Mindestversion | Prüfen |
+| Tool | Minimum version | Check |
 |---|---|---|
-| [Claude Code](https://claude.ai/code) | aktuell | `claude --version` |
+| [Claude Code](https://claude.ai/code) | latest | `claude --version` |
 | [VS Code](https://code.visualstudio.com) | 1.85+ | `code --version` |
 | [Node.js](https://nodejs.org) | 18+ | `node --version` |
 | [Git](https://git-scm.com) | 2.x | `git --version` |
 | Python 3 | 3.9+ | `python3 --version` |
 
-VS Code CLI aktivieren (falls `code` nicht im Terminal funktioniert):  
+Enable the VS Code CLI (if `code` doesn't work in the terminal):
 **Ctrl+Shift+P** → `Shell Command: Install 'code' command in PATH`
 
 ---
 
-## Setup (ein Befehl)
+## Setup (one command)
 
-Repo klonen und Setup starten:
+Clone the repo and start setup:
 
 ```bash
 git clone https://github.com/arineo-gmbh/UCPI-CLAUDE-CODE-Architecture.git
@@ -30,112 +30,115 @@ cd UCPI-CLAUDE-CODE-Architecture
 bash scripts/setup-colleague.sh
 ```
 
-Danach VS Code neu laden: **Ctrl+Shift+P** → `Developer: Reload Window`
+Then reload VS Code: **Ctrl+Shift+P** → `Developer: Reload Window`
 
-Das war's.
+That's it.
 
 ---
 
-## Was installiert wird
+## What gets installed
 
 ### VS Code Extensions
 
-| Extension | Funktion |
+| Extension | Function |
 |---|---|
-| **Arineo Tools** | Sidebar mit Git-Workflows, Neues Projekt, Custom Scripts |
-| **Claude Token Tracker** | Zeigt Claude-Tokenverbrauch pro Session |
+| **Arineo Tools** | Sidebar with git workflows, new project, custom scripts |
+| **Claude Token Tracker** | Shows Claude token usage per session |
 
-### Git Hooks (automatisch aktiv nach Setup)
+### Git Hooks (active automatically after setup)
 
-| Hook | Wann | Was passiert |
+| Hook | When | What happens |
 |---|---|---|
-| `pre-push` | Bei jedem `git push` | Secrets-Scan, TypeScript-Check, Commit-Message-Prüfung |
+| `pre-push` | On every `git push` | Secrets scan, TypeScript check, commit message check |
 
-Direkt pushen auf `main`/`master` wird blockiert — immer Feature-Branch + PR nutzen.  
-Hook überspringen (nur im Notfall): `git push --no-verify`
+Pushing directly to `main`/`master` is blocked — always use a feature branch + PR.
+Skip the hook (emergency only): `git push --no-verify`
 
 ### Claude Code Workflows
 
-| Workflow | Aufruf | Funktion |
+| Workflow | Invocation | Function |
 |---|---|---|
-| `pre-pr-review` | In Claude Code: `/workflows` | Vollständiger AI-Review vor jedem PR |
+| `pre-pr-review` | In Claude Code: `/workflows` | Full AI review before every PR |
 
 ---
 
-## Tägliche Arbeit
+## Daily work
 
-### Neues Feature entwickeln
+### Developing a new feature
 
 ```bash
-git checkout -b feat/mein-feature
-# ... Änderungen machen ...
+git checkout -b feat/my-feature
+# ... make changes ...
 git add .
-git commit -m "feat: kurze Beschreibung was und warum"
-git push  # ← pre-push Hook läuft automatisch
+git commit -m "feat: short description of what and why"
+git push  # ← pre-push hook runs automatically
 ```
 
-### Vor jedem Pull Request
+### Before every pull request
 
-In Claude Code den AI-Review starten:
+Start the AI review in Claude Code:
 
-1. **Ctrl+Shift+P** → `Claude: Open` (oder Claude Code Sidebar öffnen)
-2. Eingeben: `/workflows`
-3. `pre-pr-review` auswählen und starten
+1. **Ctrl+Shift+P** → `Claude: Open` (or open the Claude Code sidebar)
+2. Type: `/workflows`
+3. Select and start `pre-pr-review`
 
-Der Review prüft:
-- Code-Qualität, Breaking Changes, fehlende Tests
-- Sicherheit (Secrets, SQL Injection, XSS)
-- Commit-Messages und Dokumentation
-- Generiert automatisch einen PR-Beschreibungs-Entwurf
+The review checks:
+- Code quality, breaking changes, missing tests
+- Security (secrets, SQL injection, XSS)
+- Commit messages and documentation
+- Automatically generates a draft PR description
 
-### Neues Projekt anlegen
+### Creating a new project
 
-In der **Arineo Tools Sidebar** (linke Leiste) → **Neues Projekt anlegen**  
-Oder direkt: `bash scripts/new-projects-script/create-new-project.sh`
+In the **Arineo Tools sidebar** (left panel) → **Create new project**
+Or directly: `bash scripts/new-projects-script/create-new-project.sh`
 
 ---
 
-## Projekt-Struktur
+## Project Structure
 
 ```
 UCPI-CLAUDE-CODE-Architecture/
-├── Public-Arineo-Projects/          # Kundenprojekte & interne Tools
-│   ├── Tools-Für-Claude/            # VS Code Extensions
-│   │   ├── tool-arineo-vscode-dev-01/   # Arineo Tools Extension
-│   │   └── token-tracker-extension/     # Token Tracker Extension
-│   └── Scripte-Für-Kunden/          # Kundenspezifische Scripts
+├── Public-Arineo-Projects/          # Client projects & internal tools
+│   ├── Tools-Für-Claude/            # VS Code extensions
+│   │   ├── tool-arineo-vscode-dev-01/   # Arineo Tools extension
+│   │   └── token-tracker-extension/     # Token tracker extension
+│   └── Scripte-Für-Kunden/          # Client-specific scripts
 ├── scripts/
-│   ├── setup-colleague.sh           # Dieses Setup-Script
-│   ├── hooks/                       # Git Hooks (versioniert)
-│   └── new-projects-script/         # Projekt-Generator
+│   ├── setup-colleague.sh           # This setup script
+│   ├── hooks/                       # Git hooks (versioned)
+│   └── new-projects-script/         # Project generator
 ├── .claude/
-│   ├── workflows/                   # Claude Code Workflows
-│   │   └── pre-pr-review.js         # PR Review Workflow
-│   └── settings.json                # Claude Code Konfiguration
-├── UCPI Regeln/                     # Arbeitsregeln (nicht ändern)
-├── UCPI WIKI/                       # Wissensbasis
-└── CLAUDE.md                        # Claude Code Haupt-Konfiguration
+│   ├── workflows/                   # Claude Code workflows
+│   │   └── pre-pr-review.js         # PR review workflow
+│   └── settings.json                # Claude Code configuration
+├── UCPI Regeln/                     # Working rules (do not change)
+├── LLM Brain/                       # Knowledge store for AI assistants
+│   ├── UCPI WIKI/                   # Curated team knowledge base
+│   └── Second Brain/                # Lessons learned
+├── README.md                        # Full AI working rules (read by any LLM)
+└── CLAUDE.md                        # Claude Code main config (pointer to README.md)
 ```
 
 ---
 
 ## Troubleshooting
 
-**`code: command not found`**  
-→ VS Code CLI installieren: Ctrl+Shift+P → `Shell Command: Install 'code' command in PATH`
+**`code: command not found`**
+→ Install the VS Code CLI: Ctrl+Shift+P → `Shell Command: Install 'code' command in PATH`
 
-**Extension erscheint nicht in VS Code**  
-→ VS Code neu laden: Ctrl+Shift+P → `Developer: Reload Window`
+**Extension doesn't appear in VS Code**
+→ Reload VS Code: Ctrl+Shift+P → `Developer: Reload Window`
 
-**pre-push Hook läuft nicht**  
-→ Prüfen: `ls -la .git/hooks/pre-push` — muss ausführbar sein  
+**pre-push hook doesn't run**
+→ Check: `ls -la .git/hooks/pre-push` — must be executable
 → Fix: `chmod +x .git/hooks/pre-push`
 
-**Setup erneut ausführen**  
-→ `bash scripts/setup-colleague.sh` ist idempotent — kann beliebig oft ausgeführt werden
+**Re-running setup**
+→ `bash scripts/setup-colleague.sh` is idempotent — can be run any number of times
 
 ---
 
-## Fragen
+## Questions
 
 Jannis Degen — jannis.degen@arineo.com

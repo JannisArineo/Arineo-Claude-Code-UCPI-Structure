@@ -1,0 +1,88 @@
+#!/bin/bash
+# Pre-Commit Hook: INDEX-Pflicht für LLM Brain + PROJECT_SUMMARY.md-Frische
+# 1. Blockiert Commits, die eine Datei in "LLM Brain/UCPI WIKI/" oder
+#    "LLM Brain/Second Brain/" ändern, ohne im selben Commit die zugehörige
+#    INDEX.md mit anzufassen (siehe UCPI Regeln/GedächnisRegel.MD).
+# 2. Warnt (blockiert nicht), wenn ein Projekt unter Public-Arineo-Projects/
+#    committet wird, dessen PROJECT_SUMMARY.md seit mehreren Commits nicht
+#    mehr aktualisiert wurde.
+# Reiner Git-Hook, unabhängig vom verwendeten AI-Tool (Claude Code, Codex, ...).
+# Überspringen (Notfall): git commit --no-verify
+
+set -euo pipefail
+
+check_index() {
+  local dir="$1"
+  local index="$dir/INDEX.md"
+
+  local changed
+  changed="$(git diff --cached --name-only --diff-filter=ACDMR -- "$dir" | grep -v -F "$index" || true)"
+
+  if [ -z "$changed" ]; then
+    return 0
+  fi
+
+  local index_changed
+  index_changed="$(git diff --cached --name-only --diff-filter=ACDMR -- "$index" || true)"
+
+  if [ -z "$index_changed" ]; then
+    echo "❌ Commit blockiert: Änderung in \"$dir\" ohne Update von \"$index\""
+    echo "   Geänderte Datei(en):"
+    echo "$changed" | sed 's/^/     - /'
+    echo "   Bitte $index in diesem Commit mit aktualisieren (siehe UCPI Regeln/GedächnisRegel.MD)."
+    echo "   Überspringen (nicht empfohlen): git commit --no-verify"
+    return 1
+  fi
+
+  return 0
+}
+
+# PROJECT_SUMMARY.md-Frische: warnt (blockiert nicht), wenn ein Projektordner
+# unter Public-Arineo-Projects/ committet wird, dessen PROJECT_SUMMARY.md seit
+# mehreren Commits nicht mehr angefasst wurde (siehe UCPI Regeln/GedächnisRegel.MD).
+STALE_SUMMARY_THRESHOLD="${STALE_SUMMARY_THRESHOLD:-5}"
+
+warn_stale_project_summaries() {
+  [ -d "Public-Arineo-Projects" ] || return 0
+
+  local summary_path
+  while IFS= read -r summary_path; do
+    local dir
+    dir="$(dirname "$summary_path")"
+
+    local staged_in_dir
+    staged_in_dir="$(git diff --cached --name-only --diff-filter=ACDMR -- "$dir" 2>/dev/null | grep -v -F "$summary_path" || true)"
+    [ -z "$staged_in_dir" ] && continue
+
+    local staged_summary
+    staged_summary="$(git diff --cached --name-only --diff-filter=ACDMR -- "$summary_path" 2>/dev/null || true)"
+    [ -n "$staged_summary" ] && continue
+
+    local last_summary_commit
+    last_summary_commit="$(git log -1 --format=%H -- "$summary_path" 2>/dev/null || true)"
+
+    local commits_since
+    if [ -n "$last_summary_commit" ]; then
+      commits_since="$(git log --oneline "$last_summary_commit"..HEAD -- "$dir" 2>/dev/null | wc -l | tr -d ' ')"
+    else
+      commits_since="$(git log --oneline HEAD -- "$dir" 2>/dev/null | wc -l | tr -d ' ')"
+    fi
+
+    if [ "$commits_since" -ge "$STALE_SUMMARY_THRESHOLD" ]; then
+      echo "⚠️  $summary_path evtl. veraltet: $commits_since Commit(s) in \"$dir\" seit letztem Update."
+      echo "   Bitte prüfen, ob wichtige Änderungen dort noch nachgetragen werden müssen (siehe UCPI Regeln/GedächnisRegel.MD)."
+    fi
+  done < <(find "Public-Arineo-Projects" -type f -iname "PROJECT_SUMMARY.md" 2>/dev/null)
+}
+
+ERRORS=0
+
+check_index "LLM Brain/UCPI WIKI" || ERRORS=$((ERRORS + 1))
+check_index "LLM Brain/Second Brain" || ERRORS=$((ERRORS + 1))
+warn_stale_project_summaries
+
+if [ "$ERRORS" -gt 0 ]; then
+  exit 1
+fi
+
+exit 0

@@ -1,10 +1,13 @@
 ## Persistent Project Memory
 
-You must create and maintain a project memory file in the repository root:
+You must create and maintain a project memory file:
 
 - `PROJECT_SUMMARY.md`
 
 This file is required. Its purpose is to give future chats immediate operational context about the project without having to rediscover everything from scratch.
+
+### Where it belongs
+`PROJECT_SUMMARY.md` belongs in the root of each individual project — i.e. inside `Public-Arineo-Projects/<project>/` or `Privat/<project>/` — never in the root of this architecture repository. The architecture repo's own structure, rules, and conventions are already documented in `README.md` and `UCPI Regeln/ArchitekturRegel.MD`; a `PROJECT_SUMMARY.md` at the architecture repo root would only duplicate that content instead of giving project-specific context. Each project's summary describes that project's implementation, status, and decisions — not the shared workspace.
 
 ### Core Rule
 - If `PROJECT_SUMMARY.md` does not exist, create it once you understand the repository well enough.
@@ -86,6 +89,9 @@ The file should usually contain:
 - Prefer short sections and bullet points over long prose.
 - Preserve important context, not noise.
 - Optimize for fast onboarding and practical usefulness.
+
+### Freshness Check (automated, warning only)
+A git pre-commit hook (`scripts/hooks/pre-commit`, installed via `scripts/setup-colleague.sh`) warns — without blocking the commit — when a project under `Public-Arineo-Projects/` is committed and its `PROJECT_SUMMARY.md` has not been touched in the last several commits to that project folder (default threshold: 5 commits, adjustable via `STALE_SUMMARY_THRESHOLD`). This is a plain git hook, so it fires regardless of which AI tool or human made the commit. Treat the warning as a prompt to check whether `PROJECT_SUMMARY.md` needs an update, not as a hard requirement to update it every time.
 
 ### Operational Rule
 Before finishing any meaningful task, always ask:

@@ -96,6 +96,13 @@ if [ -d "$GIT_HOOKS_DIR" ]; then
   ok "pre-push Hook installiert"
   info "Läuft automatisch bei jedem 'git push'"
   info "Überspringen (Notfall): git push --no-verify"
+
+  # Pre-commit Hook (INDEX-Pflicht für LLM Brain)
+  cp "$REPO_ROOT/scripts/hooks/pre-commit" "$GIT_HOOKS_DIR/pre-commit"
+  chmod +x "$GIT_HOOKS_DIR/pre-commit"
+  ok "pre-commit Hook installiert"
+  info "Blockiert Commits an LLM Brain/UCPI WIKI oder LLM Brain/Second Brain ohne INDEX.md-Update"
+  info "Überspringen (Notfall): git commit --no-verify"
 else
   err "Kein .git Verzeichnis gefunden — bitte im Repo-Root ausführen"
   ERRORS=$((ERRORS + 1))

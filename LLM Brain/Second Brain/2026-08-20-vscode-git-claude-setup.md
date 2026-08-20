@@ -1,14 +1,19 @@
+---
+date: 2026-08-20
+tags: [setup, vscode, git, claude-code, onboarding]
+---
+
 # VS Code, Git & Claude Code einrichten
 
 Diese Anleitung führt durch die vollständige Einrichtung der Entwicklungsumgebung bei Arineo.
 
-**Voraussetzung:** WSL ist bereits installiert → [Install WSL.md](Install%20WSL.md)
+**Voraussetzung:** WSL ist bereits installiert → [Install WSL.md](../../allgemeine-Doc/Install%20WSL.md)
 
 ---
 
 ## Schritt 1 — VS Code installieren
 
-VS Code im **Unternehmensportal** suchen und installieren.  
+VS Code im **Unternehmensportal** suchen und installieren.
 Alternativ: [code.visualstudio.com](https://code.visualstudio.com) → Download for Windows.
 
 Nach der Installation VS Code einmal starten, damit es vollständig eingerichtet wird.
@@ -17,7 +22,7 @@ Nach der Installation VS Code einmal starten, damit es vollständig eingerichtet
 
 ## Schritt 2 — Git installieren
 
-Git im **Unternehmensportal** suchen und installieren.  
+Git im **Unternehmensportal** suchen und installieren.
 Alternativ: [git-scm.com](https://git-scm.com) → Download for Windows.
 
 Standardeinstellungen im Installer beibehalten.
@@ -26,7 +31,7 @@ Standardeinstellungen im Installer beibehalten.
 
 ## Schritt 3 — WSL einrichten
 
-WSL-Anleitung befolgen: [Install WSL.md](Install%20WSL.md)
+WSL-Anleitung befolgen: [Install WSL.md](../../allgemeine-Doc/Install%20WSL.md)
 
 Danach VS Code mit WSL verbinden: **Ctrl+Shift+P** → `WSL: Connect to WSL`
 
@@ -48,7 +53,7 @@ ssh-keygen -t ed25519 -C "vorname.nachname@arineo.com"
 cat ~/.ssh/id_ed25519.pub
 ```
 
-Den angezeigten Key in GitHub hinterlegen:  
+Den angezeigten Key in GitHub hinterlegen:
 **github.com** → Profilbild → Settings → SSH and GPG keys → New SSH key
 
 ---
@@ -64,7 +69,7 @@ cd UCPI-CLAUDE-CODE-Architecture
 
 ## Schritt 6 — Claude Code installieren
 
-In VS Code: **Ctrl+Shift+X** → `Claude Code` suchen → Installieren  
+In VS Code: **Ctrl+Shift+X** → `Claude Code` suchen → Installieren
 Alternativ im WSL-Terminal:
 
 ```bash
@@ -99,4 +104,4 @@ Claude richtet den restlichen Workspace ein und erklärt die wichtigsten Projekt
 
 ## Fertig
 
-Die Umgebung ist eingerichtet. Weitere Details zur täglichen Arbeit und den verfügbaren Tools in der [ONBOARDING.md](../ONBOARDING.md).
+Die Umgebung ist eingerichtet. Weitere Details zur täglichen Arbeit und den verfügbaren Tools in der [ONBOARDING.md](../../ONBOARDING.md).
